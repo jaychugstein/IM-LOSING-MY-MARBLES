@@ -314,7 +314,9 @@ static void leds_end_(void)
         ws2812_deinit(&s_strip);
         s_strip_ok = false;
     }
+#ifndef APP_NO_BLINK   /* by itself in the GAME SLOT, starting these would blink a light twice */
     poom_led_rainbow_init();
+#endif
     if (s_rainbow_was)
     {
         (void)poom_led_rainbow_start();
@@ -384,6 +386,7 @@ static void save_(const ma_t *g)
     if (nvs_open(MAX_NVS, NVS_READWRITE, &h) == ESP_OK)
     {
         (void)nvs_set_u8(h, "mute", g->mute ? 1U : 0U);
+        (void)nvs_set_u8(h, "unlit", g->unlit ? 1U : 0U);
         (void)nvs_set_u8(h, "up", g->up);
         (void)nvs_set_blob(h, "times13", g->best, sizeof(g->best));
         (void)nvs_set_u8(h, "far", g->reached);
@@ -403,11 +406,13 @@ static void load_(ma_t *g)
 {
     nvs_handle_t h;
     uint8_t mute = 0U;
+    uint8_t unlit = 0U;
     g->up = 2U;
     (void)memset(g->bag, 0xFF, sizeof(g->bag));
     if (nvs_open(MAX_NVS, NVS_READONLY, &h) == ESP_OK)
     {
         (void)nvs_get_u8(h, "mute", &mute);
+        (void)nvs_get_u8(h, "unlit", &unlit);
         (void)nvs_get_u8(h, "up", &g->up);
         size_t n = sizeof(g->best);
         if ((nvs_get_blob(h, "times13", g->best, &n) != ESP_OK) || (n != sizeof(g->best)))
@@ -433,6 +438,7 @@ static void load_(ma_t *g)
         nvs_close(h);
     }
     g->mute = (mute == 1U);
+    g->unlit = (unlit == 1U);
     g->up = (g->up > 3U) ? 2U : g->up;
 }
 

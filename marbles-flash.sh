@@ -1,5 +1,5 @@
 #!/bin/bash
-# I'M LOSING MY MARBLES flash script (v1.0)
+# I'M LOSING MY MARBLES flash script (v1.1)
 # Flashes the firmware that the build script made onto the POOM.
 # First hold A while you turn the POOM on, then plug it into the Mac.
 # Run it with:  bash ~/Downloads/marbles-flash.sh

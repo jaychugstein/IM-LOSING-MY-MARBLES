@@ -16,7 +16,7 @@ I'M LOSING MY MARBLES is a tilt game for the [POOM](https://github.com/The-POOM/
   <img src="pictures/playing.gif" alt="Playing: a high wire, an underpass, revolving doors and a finish">
 </p>
 
-**Version 1.0** · [How to play](#how-to-play) · [Real marbles](#real-marbles) · [The courses](#the-courses) · [Bonus Roll](#the-bonus-roll) · [How it feels the tilt](#how-it-feels-the-tilt) · [Put it on your POOM](#put-it-on-your-poom)
+**Version 1.1** · [How to play](#how-to-play) · [Real marbles](#real-marbles) · [The courses](#the-courses) · [Bonus Roll](#the-bonus-roll) · [How it feels the tilt](#how-it-feels-the-tilt) · [Put it on your POOM](#put-it-on-your-poom)
 
 ## How to play
 
@@ -30,7 +30,7 @@ You get three marbles for each level. Diamonds save your spot. Lose all three ma
 | --- | --- |
 | **Tilt** | Roll the marble |
 | **A** | Yes, go, next |
-| **B** | The menu: see the map, pick a level, change marbles, sound, how to play, leave |
+| **B** | The menu: see the map, pick a level, change marbles, sound on or off, lights on or off, how to play, leave |
 
 That's every control. The menu spells out the rest.
 
@@ -43,6 +43,8 @@ That's every control. The menu spells out the rest.
 - **Tiny** shrinks your marble so it fits through small gaps. **Float** carries it over holes.
 
 ### What the lights are telling you
+
+You can switch them off in the menu. Everything still works without them.
 
 - **Your marble's colours** fill up as you get closer to the finish.
 - **Flickering orange** means a hole is very close.
@@ -137,7 +139,7 @@ The POOM has a motion chip (an LSM6DS3TR-C) that measures turning and gravity. T
 
 It doesn't use Wi-Fi or Bluetooth, and nothing leaves your POOM.
 
-**The lights flash and flicker**, mostly near holes and when you win. If flashing lights are a problem for you or anyone nearby, this may not be the game for you.
+**The lights flash and flicker**, mostly near holes and when you win. To switch them off, press **B** for the menu and choose **LIGHTS: OFF**. The game remembers. They're on the first time you open it, so if flashing lights are a problem for you or anyone nearby, have someone else switch them off first. The POOM's own menu has its own lights, which this doesn't change.
 
 ## Put it on your POOM
 

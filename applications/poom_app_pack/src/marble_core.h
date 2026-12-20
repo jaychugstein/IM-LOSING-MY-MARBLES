@@ -27,7 +27,7 @@ typedef struct { uint8_t part, worth; uint16_t total, best; float s, z, vz, stil
 typedef struct {
     uint8_t fb[MA_W * MA_H / 8], leds[MA_LEDS][3];
     uint16_t tone; uint8_t loud;
-    bool quit, save_dirty, no_chip, mute;
+    bool quit, save_dirty, no_chip, mute, unlit;
     uint32_t best[MA_LEVELS]; uint8_t reached, bag[3], had[3], picked, look, was, page, row, ask, from, from_beats; float from_st, from_ready; bool told; ma_loose_t tray[MA_TRAY]; ma_skee_t sk; bool roll_now; uint16_t perfect; uint8_t outs, found; bool onward; float worn, eyex, eyey, nx, ny; bool choose, champ, clam, fresh_prize; bool laid; float orbit, fx, fy, was_tx, was_ty, seen; float since; float slide, full, pull, most, lag, bounce, shove, drag, bite, hang, ax, ay;      /* best times, in thousandths of a second. 0 is none yet */
     /* the hand */
     bool primed, level_known; uint8_t up;           /* up: 0 +x, 1 -x, 2 +y, 3 -y */

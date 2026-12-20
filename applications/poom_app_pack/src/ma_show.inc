@@ -302,11 +302,11 @@ static void help_screen(ma_t *g)
     else for (int i = 0; i < 4; ++i) mid(fb, 64, 15 + (i * 12), R[i], 1, false);
 }
 /* B opens this from anywhere. Everything you can do is written down, so there's nothing to remember */
-enum { M_GO = 0, M_MAP, M_LEVELS, M_MARBLES, M_SOUND, M_HELP, M_OUT };
+enum { M_GO = 0, M_MAP, M_LEVELS, M_MARBLES, M_SOUND, M_LIGHTS, M_HELP, M_OUT };
 static int rows_(const ma_t *g, uint8_t *m)
 {
     int n = 0; const uint8_t f = g->from; m[n++] = M_GO; if (f == S_ROLL) m[n++] = M_MAP; if (f != S_LEVELS && (has_bag(g) || g->had[0] < KINDS)) m[n++] = M_LEVELS; if (f != S_PICK) m[n++] = M_MARBLES;
-    m[n++] = M_SOUND; m[n++] = M_HELP; m[n++] = M_OUT; return n;
+    m[n++] = M_SOUND; m[n++] = M_LIGHTS; m[n++] = M_HELP; m[n++] = M_OUT; return n;
 }
 /* is there a run going that you'd lose by leaving? */
 static bool busy_(const ma_t *g) { const uint8_t f = g->from; return f == S_ROLL || f == S_FALL || f == S_DROP || f == S_LOOK || (f == S_SKEE && g->sk.part != K_OVER); }
@@ -321,12 +321,14 @@ static void menu_screen(ma_t *g, float dt)
         const bool sk = g->from == S_SKEE; (void)memset(g->fb, 0xFF, sizeof(g->fb)); mid(g->fb, 64, 9, sk ? "LEAVE BONUS ROLL?" : g->ask == M_MARBLES + 1 ? "START LEVEL OVER?" : "LEAVE THIS LEVEL?", 1, false);
         mid(g->fb, 64, 25, sk ? "THIS SCORE WON'T COUNT" : "YOU'LL LOSE YOUR SPOT", 1, false); box(g->fb, 0, 43, MA_W, 13, false); mid(g->fb, 64, 46, "A: YES     B: NO", 1, true); return;
     }
-    uint8_t *fb = g->fb, m[8]; const int n = rows_(g, m), top = (65 - (n * 9)) / 2; (void)memset(fb, 0xFF, sizeof(g->fb)); if (g->row >= n) g->row = 0;
+    uint8_t *fb = g->fb, m[8]; const int n = rows_(g, m), top = n > 7 ? 1 : (65 - (n * 9)) / 2; (void)memset(fb, 0xFF, sizeof(g->fb)); if (g->row >= n) g->row = 0;
     const float was = g->slide; g->slide += ((float)g->row - g->slide) * (1 - expf(-dt * 16)); roll_mat(g->m, 5.5f, 0, (g->slide - was) * 9);      /* your marble's the pointer, and it rolls up and down the list */
-    ball_(fb, g->m, 14, clampf((float)top + 4 + (g->slide * 9), 7, 56), 5.5f, g->bag[0] < KINDS ? g->bag[0] : 0);
+    const float by = n > 7 ? clampf(g->slide - (float)(n - 2), 0, 1) * 9 : 0; const int up = (int)(by + .5f);      /* one too many to fit, so the list slides up for the last one */
+    if (n > 7 && up < 4) for (int i = 0; i < 4; ++i) for (int j = -3 + i; j <= 3 - i; ++j) px(fb, 14 + j, 57 + i, false);      /* there's more below */
+    ball_(fb, g->m, 14, clampf((float)top + 4 - by + (g->slide * 9), 7, 56), 5.5f, g->bag[0] < KINDS ? g->bag[0] : 0);
     for (int i = 0; i < n; ++i) {
-        const char *t = m[i] == M_GO ? (g->from == S_TITLE ? "PLAY" : "KEEP GOING") : m[i] == M_MAP ? "SEE THE MAP" : m[i] == M_LEVELS ? "LEVELS" : m[i] == M_MARBLES ? "CHANGE MARBLES" : m[i] == M_SOUND ? (g->mute ? "SOUND: OFF" : "SOUND: ON") : m[i] == M_HELP ? "HOW TO PLAY" : (g->from == S_TITLE ? "POOM MENU" : "TITLE SCREEN");
-        const int y = top + (i * 9); if (i == g->row) box(fb, 25, y, 99, 9, false); text(fb, 29, y + 1, t, 1, i == g->row);
+        const char *t = m[i] == M_GO ? (g->from == S_TITLE ? "PLAY" : "KEEP GOING") : m[i] == M_MAP ? "SEE THE MAP" : m[i] == M_LEVELS ? "LEVELS" : m[i] == M_MARBLES ? "CHANGE MARBLES" : m[i] == M_SOUND ? (g->mute ? "SOUND: OFF" : "SOUND: ON") : m[i] == M_LIGHTS ? (g->unlit ? "LIGHTS: OFF" : "LIGHTS: ON") : m[i] == M_HELP ? "HOW TO PLAY" : (g->from == S_TITLE ? "POOM MENU" : "TITLE SCREEN");
+        const int y = top + (i * 9) - up; if (i == g->row) box(fb, 25, y, 99, 9, false); text(fb, 29, y + 1, t, 1, i == g->row);
     }
 }
 static void bag_screen(ma_t *g, float dt)
@@ -341,7 +343,7 @@ static void lost_panel(ma_t *g)                      /* which one's gone, and wh
 }
 void ma_init(ma_t *g, uint32_t seed, uint32_t now)
 {
-    uint32_t best[MA_LEVELS]; (void)memcpy(best, g->best, sizeof(best)); uint8_t bag[3]; (void)memcpy(bag, g->bag, 3); const uint8_t up = g->up, far = g->reached; const bool clam = g->clam; const uint8_t kept = g->sk.kept; const uint16_t sb = g->sk.best, perf = g->perfect; const uint8_t outs = g->outs; const bool m = g->mute, champ = g->champ; (void)memset(g, 0, sizeof(*g)); (void)memset(g->had, 0xFF, 3); (void)memcpy(g->best, best, sizeof(best)); g->reached = far < MA_LEVELS ? far : 0; g->champ = champ; g->sk.best = sb; g->sk.kept = kept > 3 ? 3 : kept; g->clam = clam; g->perfect = perf & ALL_PERFECT; g->outs = outs; (void)memcpy(g->bag, bag, 3); if (!has_bag(g)) empty(g); g->up = up; g->mute = m; g->rnd = seed | 1U; g->now = now; g->m[0] = g->m[4] = g->m[8] = 1; g->r = BALL; spin(g, 3, 2); fresh(g, g->reached); go(g, S_TITLE);
+    uint32_t best[MA_LEVELS]; (void)memcpy(best, g->best, sizeof(best)); uint8_t bag[3]; (void)memcpy(bag, g->bag, 3); const uint8_t up = g->up, far = g->reached; const bool clam = g->clam; const uint8_t kept = g->sk.kept; const uint16_t sb = g->sk.best, perf = g->perfect; const uint8_t outs = g->outs; const bool m = g->mute, unlit = g->unlit, champ = g->champ; (void)memset(g, 0, sizeof(*g)); (void)memset(g->had, 0xFF, 3); (void)memcpy(g->best, best, sizeof(best)); g->reached = far < MA_LEVELS ? far : 0; g->champ = champ; g->sk.best = sb; g->sk.kept = kept > 3 ? 3 : kept; g->clam = clam; g->perfect = perf & ALL_PERFECT; g->outs = outs; (void)memcpy(g->bag, bag, 3); if (!has_bag(g)) empty(g); g->up = up; g->mute = m; g->unlit = unlit; g->rnd = seed | 1U; g->now = now; g->m[0] = g->m[4] = g->m[8] = 1; g->r = BALL; spin(g, 3, 2); fresh(g, g->reached); go(g, S_TITLE);
 }
 static void found(ma_t *g, int kind) { g->found = (uint8_t)kind; g->rest = 0; g->save_dirty = true; play(g, T_FOUND); go(g, S_FOUND); }
 #include "ma_skee.inc"
@@ -363,7 +365,7 @@ void ma_press(ma_t *g, uint8_t b, uint32_t now)
         if (b == MA_UP || b == MA_DOWN) { g->row = (uint8_t)((g->row + (b == MA_DOWN ? 1 : n - 1)) % n); if (!g->tune) { g->tone = (uint16_t)(620 - (g->row * 40)); g->tick = 2; } return; }
         if (b != MA_A) return;
         const uint8_t what = m[g->row]; if (what == M_GO) { if (g->from == S_TITLE) { g->slide = 0; go(g, has_bag(g) ? S_BAG : S_PICK); } else menu_shut(g); return; }
-        if (what == M_SOUND) { g->mute = !g->mute; g->save_dirty = true; play(g, T_PICK); return; } if (what == M_HELP) { g->page = 0; go(g, S_HELP); play(g, T_LOOK); return; }
+        if (what == M_SOUND) { g->mute = !g->mute; g->save_dirty = true; play(g, T_PICK); return; } if (what == M_LIGHTS) { g->unlit = !g->unlit; g->save_dirty = true; play(g, T_PICK); return; } if (what == M_HELP) { g->page = 0; go(g, S_HELP); play(g, T_LOOK); return; }
         if (what == M_MAP) { g->slide = 0; go(g, S_LOOK); play(g, T_LOOK); return; }
         if (what == M_OUT && g->from == S_TITLE) { g->quit = true; return; }
         if (busy_(g) && !g->ask) { g->ask = (uint8_t)(what + 1); play(g, T_LOOK); return; }
@@ -511,7 +513,7 @@ void ma_tick(ma_t *g, float dt, uint32_t now)
     }
     if (g->note[0] && (int32_t)(g->note_ms - now) > 0) label(g, g->scene == S_ROLL ? 8 : 28, g->note, 1);
     { const bool see = g->near < 26 && g->scene == S_ROLL; const float v = sqrtf((g->vx * g->vx) + (g->vy * g->vy)) + 30, ex = see ? g->nx * .7f : g->vx / v * .5f, ey = see ? g->ny * .7f : g->vy / v * .5f, k = 1 - expf(-dt * 9); if (g->scene != S_FOUND) { g->eyex += (ex - g->eyex) * k; g->eyey += (ey - g->eyey) * k; } }
-    lights(g, dt); g->was_tx = g->tx; g->was_ty = g->ty;
+    lights(g, dt); if (g->unlit) (void)memset(g->leds, 0, sizeof(g->leds)); g->was_tx = g->tx; g->was_ty = g->ty;
     /* the buzzer. Rolling is a soft tick that comes faster as it speeds up */
     if (!g->tick) { g->tone = 0; g->loud = 0; } else { g->loud = 30; g->tick--; }
     if (rolling && !g->tune && !g->loud) { g->tone = (uint16_t)(KIND[mine(g)].roll * (g->power == P_SMALL ? 2 : 1) + (rnd(g) & 31)); g->loud = 13; }
