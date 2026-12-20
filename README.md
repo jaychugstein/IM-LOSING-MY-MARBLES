@@ -1,14 +1,20 @@
 # I'M LOSING MY MARBLES
 
-![I'm Losing My Marbles](pictures/header.png)
+<p align="center">
+  <img src="pictures/header.png" alt="I'm Losing My Marbles">
+</p>
 
-[![Install on your POOM](https://jaychugstein.github.io/POOM-Apps/images/install.png)](https://jaychugstein.github.io/POOM-Apps/#Marbles)
+<p align="center">
+  <a href="https://jaychugstein.github.io/POOM-Apps/#Marbles"><img src="https://jaychugstein.github.io/POOM-Apps/images/install.png" alt="Install on your POOM" width="200"></a>
+</p>
 
 **Remember the wooden box with the marble, the holes and the two little knobs? This is that, in your pocket. There are no knobs. You're the knobs.**
 
 I'M LOSING MY MARBLES is a tilt game for the [POOM](https://github.com/The-POOM/the_poom) handheld. Pick three marbles, hold the POOM flat like a tray, and roll them home. There are 15 courses, all bigger than the screen, and a Bonus Roll waiting at the end.
 
-![Playing: a high wire, an underpass, revolving doors and a finish](pictures/playing.gif)
+<p align="center">
+  <img src="pictures/playing.gif" alt="Playing: a high wire, an underpass, revolving doors and a finish">
+</p>
 
 **Version 1.0** · [How to play](#how-to-play) · [Real marbles](#real-marbles) · [The courses](#the-courses) · [Bonus Roll](#the-bonus-roll) · [How it feels the tilt](#how-it-feels-the-tilt) · [Put it on your POOM](#put-it-on-your-poom)
 
@@ -43,11 +49,15 @@ That's every control. The menu spells out the rest.
 - **Dim** means you're in a tunnel, and **blue** or **purple** means a power-up is running.
 - On the Bonus Roll they're a speedometer.
 
-![The title screen](pictures/title.gif)
+<p align="center">
+  <img src="pictures/title.gif" alt="The title screen">
+</p>
 
 ## Real marbles
 
-![Ten marbles: Cat's Eye, Bumblebee, Oxblood, Galaxy, Corkscrew, Onionskin, Latticinio, Aggie, Steely and Sulphide](pictures/real-marbles.png)
+<p align="center">
+  <img src="pictures/real-marbles.png" alt="Ten marbles: Cat's Eye, Bumblebee, Oxblood, Galaxy, Corkscrew, Onionskin, Latticinio, Aggie, Steely and Sulphide">
+</p>
 
 The marbles aren't made up. These are real kinds that people have played with and collected, and each one is drawn to look like the real thing. The pattern is wrapped right around the ball, so it turns properly as it rolls.
 
@@ -66,7 +76,9 @@ The marbles aren't made up. These are real kinds that people have played with an
 
 Each marble has its own **weight, size, speed and grip** out of five, and you can feel the difference. Heavy ones are slow to change their minds. Light ones bounce. Grippy ones stop when you ask them to. The first ten all add up to the same total, so none of them is simply better.
 
-![Choosing marbles](pictures/marbles.gif)
+<p align="center">
+  <img src="pictures/marbles.gif" alt="Choosing marbles">
+</p>
 
 ### The ones you have to win
 
@@ -101,7 +113,9 @@ Each one has its own idea:
 
 Your best time and your PERFECTs are saved for every level, and you can go back to any level you've reached.
 
-![Picking a level](pictures/levels.gif)
+<p align="center">
+  <img src="pictures/levels.gif" alt="Picking a level">
+</p>
 
 ## The Bonus Roll
 
@@ -109,7 +123,9 @@ Beat level 15 and you get a ramp, a board full of cups, and one roll for every m
 
 Tip the POOM away from you to send the marble up the ramp. Lean it while the marble is in the air to steer. Hit a **100** and that marble rolls again for free.
 
-![The Bonus Roll](pictures/bonus-roll.gif)
+<p align="center">
+  <img src="pictures/bonus-roll.gif" alt="The Bonus Roll">
+</p>
 
 ## How it feels the tilt
 
@@ -125,7 +141,9 @@ It doesn't use Wi-Fi or Bluetooth, and nothing leaves your POOM.
 
 ## Put it on your POOM
 
-[![Install on your POOM](https://jaychugstein.github.io/POOM-Apps/images/install.png)](https://jaychugstein.github.io/POOM-Apps/#Marbles)
+<p align="center">
+  <a href="https://jaychugstein.github.io/POOM-Apps/#Marbles"><img src="https://jaychugstein.github.io/POOM-Apps/images/install.png" alt="Install on your POOM" width="200"></a>
+</p>
 
 1. Open **[the install page](https://jaychugstein.github.io/POOM-Apps/#Marbles)** in **Chrome or Edge** on a computer.
 2. Switch your POOM off and plug it in, using its right-side port. Hold **A** while you switch it on.
