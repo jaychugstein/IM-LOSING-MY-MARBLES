@@ -1,5 +1,5 @@
 #!/bin/bash
-# I'M LOSING MY MARBLES build script (v1.1)
+# I'M LOSING MY MARBLES build script (v2.0)
 # Puts I'M LOSING MY MARBLES into the POOM firmware at ~/esp/the_poom and builds it.
 # Run it with:  bash ~/Downloads/marbles-build.sh
 
@@ -10,15 +10,15 @@ fail() { echo; echo "BUILD FAILED: $1"; exit 1; }
 
 # 1. Find the game files: the newest Marbles zip in Downloads or on the Desktop
 #    (or the folder Safari makes when it unzips by itself)
-ZIP="$(ls -t "$HOME"/Downloads/Marbles-v1.1*.zip "$HOME"/Desktop/Marbles-v1.1*.zip 2>/dev/null | head -1)"
+ZIP="$(ls -t "$HOME"/Downloads/Marbles-v2.0*.zip "$HOME"/Desktop/Marbles-v2.0*.zip 2>/dev/null | head -1)"
 
 TMP="$(mktemp -d)"
 if [ -n "$ZIP" ]; then
   echo "Using $ZIP"
   unzip -q -o "$ZIP" -d "$TMP" || fail "couldn't unzip $ZIP"
 else
-  DIR="$(ls -td "$HOME"/Downloads/Marbles-v1.1*/ "$HOME"/Desktop/Marbles-v1.1*/ 2>/dev/null | head -1)"
-  [ -n "$DIR" ] || fail "there's no Marbles-v1.1 zip or folder in Downloads or on the Desktop"
+  DIR="$(ls -td "$HOME"/Downloads/Marbles-v2.0*/ "$HOME"/Desktop/Marbles-v2.0*/ 2>/dev/null | head -1)"
+  [ -n "$DIR" ] || fail "there's no Marbles-v2.0 zip or folder in Downloads or on the Desktop"
   echo "Using the folder $DIR"
   cp -R "$DIR/." "$TMP/"
 fi

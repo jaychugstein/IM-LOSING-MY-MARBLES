@@ -1,6 +1,7 @@
 /* ---------------------------------------------------------------- drawing */
 #define TAU 6.2831853f
 static float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
+static float part_(float v) { return v - floorf(v); }
 static float ease(float x) { x = clampf(x, 0, 1); return x * x * (3 - (2 * x)); }
 static void px(uint8_t *fb, int x, int y, bool on) { if (x < 0 || y < 0 || x >= MA_W || y >= MA_H) return; uint8_t *q = &fb[((y >> 3) * MA_W) + x]; const uint8_t m = (uint8_t)(1U << (y & 7)); *q = on ? (uint8_t)(*q | m) : (uint8_t)(*q & ~m); }
 static void span(uint8_t *fb, int y, int a, int b, bool on) { if (a < 0) a = 0; if (b > MA_W - 1) b = MA_W - 1; for (; a <= b; ++a) px(fb, a, y, on); }

@@ -8,7 +8,7 @@
 #define JAW 13                /* a secret. It's for people who lose a lot */
 #define SCARED 14             /* how the eye looks near a hole, and when it blinks */
 #define BLINK 15
-#define ALL_PERFECT ((1U << MA_LEVELS) - 1)
+#define ALL_PERFECT ((uint32_t)((1UL << MA_LEVELS) - 1))
 #define JAW_AFTER 10          /* this many bags of marbles */
 typedef struct { const char *name; uint8_t main[3], other[3]; uint16_t clink, knock, roll; uint8_t stat[4]; } ma_kind_t;
 static const ma_kind_t KIND[KINDS] = {
@@ -24,7 +24,6 @@ static float turn_(float y, float x)                 /* a quick angle, in turns 
     if (x < 0) r = 3.1415927f - r;
     return (y < 0 ? -r : r) * .1591549f;
 }
-static float part_(float v) { return v - floorf(v); }
 static bool ink(int kind, float p, float q, float w, float a, float b, bool big)      /* is this spot dark? p q w is the place on the ball, a b on the screen */
 {
     switch (kind) {

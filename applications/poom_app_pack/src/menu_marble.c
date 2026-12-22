@@ -64,6 +64,7 @@ static uint8_t s_press[16];
 static volatile uint8_t s_head, s_tail;
 static ma_t *s_g;
 static uint8_t *s_shown;             /* what's on the screen now */
+static uint8_t *s_map;
 static bool s_shown_ok;
 static i2c_master_dev_handle_t s_imu, s_screen;
 static ws2812_strip_t s_strip;
@@ -164,7 +165,7 @@ static bool imu_start_(void)
            imu_write_(0x12U, 0x44U) &&      /* whole readings only, and let long reads run on */
            imu_write_(0x10U, 0x50U) &&      /* movement: 208 a second, up to 2 g */
            imu_write_(0x17U, 0x00U) &&
-           imu_write_(0x11U, 0x52U) &&      /* turning: 208 a second, and its finest setting: up to 125 degrees a second */
+           imu_write_(0x11U, 0x54U) &&      /* turning: 208 a second, up to 500 degrees a second. At 125 a quick flick of the wrist ran off the scale and the tilt lagged behind */
            imu_write_(0x16U, 0x00U) &&
            imu_write_(0x08U, 0x09U) &&      /* store every reading of both */
            imu_write_(0x0AU, 0x2EU);        /* keep storing at 208, dropping the oldest if it fills */
@@ -201,7 +202,7 @@ static bool imu_collect_(ma_t *g)
         left -= n;
         for (int i = 0; i < n; ++i)
         {
-            const float d[3] = {(float)r[i][0] * 0.004375f, (float)r[i][1] * 0.004375f, (float)r[i][2] * 0.004375f};
+            const float d[3] = {(float)r[i][0] * 0.0175f, (float)r[i][1] * 0.0175f, (float)r[i][2] * 0.0175f};      /* 17.5 thousandths of a degree a second per step, at 500 */
             const float a[3] = {(float)r[i][3] * 0.061f, (float)r[i][4] * 0.061f, (float)r[i][5] * 0.061f};
             ma_motion(g, a, d);
         }
@@ -388,11 +389,11 @@ static void save_(const ma_t *g)
         (void)nvs_set_u8(h, "mute", g->mute ? 1U : 0U);
         (void)nvs_set_u8(h, "unlit", g->unlit ? 1U : 0U);
         (void)nvs_set_u8(h, "up", g->up);
-        (void)nvs_set_blob(h, "times13", g->best, sizeof(g->best));
-        (void)nvs_set_u8(h, "far", g->reached);
+        (void)nvs_set_blob(h, "times20", g->best, sizeof(g->best));
+        (void)nvs_set_u8(h, "far20", g->reached);
         (void)nvs_set_blob(h, "bag", g->bag, sizeof(g->bag));
-        (void)nvs_set_u16(h, "skee2", g->sk.best);
-        (void)nvs_set_u16(h, "perfect4", g->perfect);
+        (void)nvs_set_u16(h, "skee3", g->sk.best);
+        (void)nvs_set_u32(h, "perfect20", g->perfect);
         (void)nvs_set_u8(h, "outs", g->outs);
         (void)nvs_set_u8(h, "clam", g->clam ? 1U : 0U);
         (void)nvs_set_u8(h, "kept", g->sk.kept);
@@ -415,16 +416,16 @@ static void load_(ma_t *g)
         (void)nvs_get_u8(h, "unlit", &unlit);
         (void)nvs_get_u8(h, "up", &g->up);
         size_t n = sizeof(g->best);
-        if ((nvs_get_blob(h, "times13", g->best, &n) != ESP_OK) || (n != sizeof(g->best)))
+        if ((nvs_get_blob(h, "times20", g->best, &n) != ESP_OK) || (n != sizeof(g->best)))
         {
             (void)memset(g->best, 0, sizeof(g->best));
         }
-        (void)nvs_get_u8(h, "far", &g->reached);
+        (void)nvs_get_u8(h, "far20", &g->reached);
         uint8_t won = 0U;
         (void)nvs_get_u8(h, "champ", &won);
-        (void)nvs_get_u16(h, "perfect4", &g->perfect);
+        (void)nvs_get_u32(h, "perfect20", &g->perfect);
         (void)nvs_get_u8(h, "outs", &g->outs);
-        (void)nvs_get_u16(h, "skee2", &g->sk.best);
+        (void)nvs_get_u16(h, "skee3", &g->sk.best);
         g->champ = (won == 1U);
         won = 0U;
         (void)nvs_get_u8(h, "clam", &won);
@@ -456,6 +457,8 @@ static void finish_(void)
     s_shown = NULL;
     heap_caps_free(s_g);
     s_g = NULL;
+    heap_caps_free(s_map);
+    s_map = NULL;
     const uint8_t token = 1U;
     (void)poom_sbus_publish(MAX_MENU_RESUME, &token, sizeof(token), 0);
 }
@@ -563,9 +566,14 @@ void menu_marble_show(void)
     }
     s_g = (ma_t *)heap_caps_calloc(1U, sizeof(ma_t), MALLOC_CAP_8BIT);
     s_shown = (uint8_t *)heap_caps_calloc(1U, MA_W * MA_H / 8, MALLOC_CAP_8BIT);
+    s_map = (uint8_t *)heap_caps_calloc(1U, MA_MAP_W * MA_MAP_H / 4, MALLOC_CAP_8BIT);      /* the board, two bits a dot */
+    if (s_g != NULL)
+    {
+        s_g->map = s_map;
+    }
     s_head = 0U;
     s_tail = 0U;
-    if ((s_g == NULL) || (s_shown == NULL))
+    if ((s_g == NULL) || (s_shown == NULL) || (s_map == NULL))
     {
         finish_();
         return;

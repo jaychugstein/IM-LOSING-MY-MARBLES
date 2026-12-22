@@ -1,146 +1,84 @@
 /* ---------------------------------------------------------------- the view */
 static float zoom_(const ma_t *g) { return fminf(125.0f / (float)BW, 62.0f / (float)BH); }
-static void gift_(uint8_t *fb, int X, int Y, int kind, float t)      /* small and float. They're square, because round means a hole */
+/* places you can't go are solid, like the wood between the lanes of the real thing. They're dotted, so you can tell */
+/* a roof over part of the floor. You can't see what's under it, only your marble's outline */
+static void roof_(uint8_t *fb, int x0, int y0, int x1, int y1, bool big)
 {
-    const int y = Y + (sinf(t * 4) > 0 ? 0 : -1); box(fb, X - 7, y - 7, 15, 15, true); box(fb, X - 6, y - 6, 13, 13, false); px(fb, X - 6, y - 6, true); px(fb, X + 6, y - 6, true); px(fb, X - 6, y + 6, true); px(fb, X + 6, y + 6, true);
-    if (kind == P_SMALL) { for (int i = 0; i < 3; ++i) for (int s = -1; s <= 1; s += 2) box(fb, X + (s * (2 + i)), y - i, 1, (i * 2) + 1, true); px(fb, X, y, true); }      /* two arrows squeezing a dot */
-    else { for (int i = 0; i < 4; ++i) box(fb, X - i, y - 4 + i, (i * 2) + 1, 1, true); box(fb, X - 1, y, 3, 2, true); box(fb, X - 3, y + 3, 7, 1, true); }      /* up, off the floor */
-}
-/* a dark archway. d: which side of x y w h it opens on. 0 right, 1 down, 2 left, 3 up */
-static void arch_(uint8_t *fb, int x, int y, int w, int h, int d)
-{
-    box(fb, x, y, w, h, false); const int X = d == 0 ? x : x + w - 1, Y = d == 1 ? y : y + h - 1, a = d == 0 ? 1 : -1, b = d == 1 ? 1 : -1;
-    for (int i = 0; i < 3; ++i) for (int j = 0; j < 3 - i; ++j) { if (i + j > 1) continue; if (d & 1) { px(fb, x + i, Y + (j * b), true); px(fb, x + w - 1 - i, Y + (j * b), true); } else { px(fb, X + (i * a), y + j, true); px(fb, X + (i * a), y + h - 1 - j, true); } }
-}
-/* is this side of a tunnel or an underpass a way in? Not if it carries on into another one */
-static bool mouth_(const ma_t *g, int c, int r, int d)
-{
-    const int C = c + (d == 0) - (d == 2), Q = r + (d == 1) - (d == 3); if (!(g->join[r][c] & (1 << d)) || !in_(g, C, Q)) return false;
-    const char k = g->kind[Q][C]; return k != 'T' && !(k == 'X' && (d & 1));
-}
-/* does something go over the top of this spot, the way the marble's going? */
-static bool covered(const ma_t *g, int x, int y)
-{
-    if (x < EDGE || y < EDGE) return false;
-    const int c = (x - EDGE) / PITCH, r = (y - EDGE) / PITCH; if (!in_(g, c, r)) return false;
-    return g->kind[r][c] == 'T' || (g->kind[r][c] == 'X' && c == g->pc && (r != g->pr || g->below));
+    box(fb, x0, y0, x1 - x0, y1 - y0, false); if (!big) return; box(fb, x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2, true);
+    for (int y = y0 + 3; y < y1 - 2; y += 3) for (int x = x0 + 3 + ((y / 3) & 1); x < x1 - 2; x += 2) px(fb, x, y, false);      /* tiles */
 }
 /* s is the zoom: 1 is playing, zoom_ shows the whole board */
 static void board(ma_t *g, float ox, float oy, float s, bool marble)
 {
-    uint8_t *fb = g->fb; (void)memset(fb, 0xFF, sizeof(g->fb)); const bool big = s > .6f;
+    uint8_t *fb = g->fb; const bool big = s > .6f;
 #define SX(v) (int)floorf((((float)(v) - ox) * s) + .5f)
 #define SY(v) (int)floorf((((float)(v) - oy) * s) + .5f)
-#define BOX(a, b, c, d, on) do { const int a_ = SX(a), b_ = SY(b); box(fb, a_, b_, SX(c) - a_, SY(d) - b_, on); } while (0)
 #define OFF(X, Y, m) ((X) < -(m) || (Y) < -(m) || (X) > 127 + (m) || (Y) > 63 + (m))
-    const int slide = (int)(g->t * 14) % 12; g->bx = (g->x - ox) * s; g->by = (g->y - oy) * s;
-    for (int r = 0; r < g->rows; ++r) for (int c = 0; c < g->cols; ++c) {      /* the floor */
-        const int x = EDGE + (c * PITCH), y = EDGE + (r * PITCH), mx = x + HALF, my = y + HALF, X = SX(mx), Y = SY(my); if (OFF(X, Y, 24)) continue; const char k = g->kind[r][c]; const uint8_t j = g->join[r][c];
-        if (k == 'V') { BOX(x, y, x + PITCH, y + PITCH, false); continue; }
-        if (k == 'B') {                               /* planks over nothing */
-            BOX(x, y, x + PITCH, y + PITCH, false);
-            BOX(mx - PLANK, my - PLANK, mx + PLANK, my + PLANK, true);
-            if (j & 1) BOX(mx, my - PLANK, x + PITCH, my + PLANK, true);
-            if (j & 4) BOX(x, my - PLANK, mx, my + PLANK, true);
-            if (j & 2) BOX(mx - PLANK, my, mx + PLANK, y + PITCH, true);
-            if (j & 8) BOX(mx - PLANK, y, mx + PLANK, my, true);
-            if (big) for (int i = 2; i < PITCH; i += 6) { const int d = i - HALF; if (d < -PLANK ? (j & 4) : (d > PLANK ? (j & 1) : !(j & 10) || (j & 5) == 5)) box(fb, X + d, Y - PLANK + 2, 1, (PLANK * 2) - 4, false); if (d < -PLANK ? (j & 8) : (d > PLANK ? (j & 2) : (j & 5) == 0)) box(fb, X - PLANK + 2, Y + d, (PLANK * 2) - 4, 1, false); }
-        } else if (k == 'i' && big) for (int i = 0; i < 4; ++i) { const int a = X - 11 + ((i * 7) % 20), b = Y - 9 + (i * 6), n = 3 + (i & 1) * 2; for (int q = 0; q < n; ++q) px(fb, a + q, b - q, false); }      /* ice */
-        else if (k == 'k') {                        /* three strips of floor. Each one shrinks, then it's gone */
-            int ux, uy; along(g, g->idx[r][c], &ux, &uy); BOX(x, y, x + PITCH, y + PITCH, false);
-            for (int i = 0; i < 3; ++i) {
-                if (fallen(g, c, r, i)) continue;
-                const float go_ = .66f + ((float)i * .4f); const int in = !big ? 0 : 1 + (g->crumb[r][c] > go_ - .3f ? 1 : 0) + (g->crumb[r][c] > go_ - .14f ? 2 : 0), a = (ux + uy > 0 ? i : 2 - i) * 12;
-                for (int j = 0; j < (big ? 3 : 1); ++j) { const int b = j * 12, w = big ? 12 : 36; if (ux) BOX(x + a + in, y + b + in, x + a + 12 - in, y + b + w - in, true); else BOX(x + b + in, y + a + in, x + b + w - in, y + a + 12 - in, true); }
-            }
-        } else if ((k == '>' || k == '<') && big) {
-            const ma_spot_t a = g->cell[g->idx[r][c]], b = g->cell[g->idx[r][c] + 1]; const int f = k == '>' ? 1 : -1, ux = (b.x - a.x) / PITCH * f, uy = (b.y - a.y) / PITCH * f;
-            for (int i = 0; i < 3; ++i) { const int d = -18 + (((i * 12) + slide) % 36); for (int q = -5; q <= 5; ++q) { const int w = d - (q < 0 ? -q : q); if (w < -15 || w > 15) continue; for (int e = 0; e < 2; ++e) px(fb, X + (ux * (w - e)) + (uy * q), Y + (uy * (w - e)) + (ux * q), false); } }
+    g->bx = (g->x - ox) * s; g->by = (g->y - oy) * s;
+    if (s > .99f) {                                   /* the floor, the walls and the drops, dot for dot. Walls are drawn as their outline */
+        const int X0 = (int)floorf(ox + .5f), Y0 = (int)floorf(oy + .5f);
+        for (int y = 0; y < MA_H; ++y) for (int x = 0; x < MA_W; ++x) {
+            const int u = X0 + x, v = Y0 + y, c = mp_(g, u, v); bool on;
+            if (c == MP_FLOOR) on = true; else if (c == MP_OUT) on = (u & 3) || (v & 3); else if (c == MP_DROP) on = false;
+            else on = mp_(g, u - 1, v) == MP_WALL && mp_(g, u + 1, v) == MP_WALL && mp_(g, u, v - 1) == MP_WALL && mp_(g, u, v + 1) == MP_WALL;
+            px(fb, x, y, on);
+        }
+    } else {                                          /* from further away, a wall anywhere in a dot makes it dark */
+        const float k = 1 / s; const int n = k > 3 ? 4 : (k > 1.4f ? 3 : 2);
+        for (int y = 0; y < MA_H; ++y) for (int x = 0; x < MA_W; ++x) {
+            const float u = ox + ((float)x * k), v = oy + ((float)y * k); bool wall = false; int seen[4] = {0, 0, 0, 0};
+            for (int j = 0; j < n && !wall; ++j) for (int i = 0; i < n; ++i) { const int c = mp_(g, (int)floorf(u + (((float)i + .5f) * k / (float)n)), (int)floorf(v + (((float)j + .5f) * k / (float)n))); if (c == MP_WALL) { wall = true; break; } seen[c]++; }
+            const bool on = wall ? false : (seen[MP_DROP] * 2 > n * n ? false : true); px(fb, x, y, on);
         }
     }
-    for (int i = 1; i < g->cells - 1; ++i) if (g->step[i] == 'C') {      /* a diamond set into the floor. It fills in when you've made it there */
-        const int X = SX(g->cell[i].x), Y = SY(g->cell[i].y), n = big ? 6 : 2; if (OFF(X, Y, 9)) continue; const bool got = g->saved >= i;
+    for (int i = 0; i < g->safes; ++i) {              /* a diamond set into the floor. It fills in when you've made it there */
+        const int X = SX(g->safe[i].x), Y = SY(g->safe[i].y), n = big ? 6 : 2; if (OFF(X, Y, 9)) continue; const bool got = g->saved > i;
         for (int j = -n; j <= n; ++j) for (int k = -n; k <= n; ++k) { const int d = (j < 0 ? -j : j) + (k < 0 ? -k : k); if (d == n || (d < n - 1 && got)) px(fb, X + k, Y + j, false); }
     }
-    { const ma_spot_t e = g->cell[g->cells - 1]; const int X = SX(e.x), Y = SY(e.y), n = big ? 12 : (s < .19f ? 2 : 4), q = big ? 4 : (s < .19f ? 1 : 2); for (int j = -n; j < n; ++j) for (int k = -n; k < n; ++k) if ((((j + n) / q) + ((k + n) / q)) & 1) px(fb, X + k, Y + j, false); }
+    { const int X = SX(g->end.x), Y = SY(g->end.y), n = big ? 12 : (s < .19f ? 2 : 4), q = big ? 4 : (s < .19f ? 1 : 2); for (int j = -n; j < n; ++j) for (int k = -n; k < n; ++k) if ((((j + n) / q) + ((k + n) / q)) & 1) px(fb, X + k, Y + j, false); }
+    for (int i = 0; i < g->gates; ++i) {              /* a dark bar that slides out of the wall along a slot in the floor */
+        const ma_wall_t w = gate_bar(&g->gate[i], g->gate[i].at), f = gate_bar(&g->gate[i], 1);
+        if (big) line(fb, (f.x0 - ox) * s, (f.y0 - oy) * s, (f.x1 - ox) * s, (f.y1 - oy) * s, .5f, false);
+        if (g->gate[i].at > .02f) line(fb, ((w.x0 - ox) * s) + .5f, ((w.y0 - oy) * s) + .5f, ((w.x1 - ox) * s) + .5f, ((w.y1 - oy) * s) + .5f, big ? GATE_T : .6f, false);
+    }
     for (int i = 0; i < g->holes; ++i) {
-        const ma_hole_t *h = &g->hole[i]; const int X = SX(h->x), Y = SY(h->y); if (OFF(X, Y, 10)) continue;
-        oval(fb, (float)X + .5f, (float)Y + .5f, (h->r + .5f) * s, (h->r + .5f) * s, false); if (!big || h->r < 6) continue;
+        const ma_hole_t *h = &g->hole[i]; const float X = ((h->x - ox) * s) + .5f, Y = ((h->y - oy) * s) + .5f; if (OFF(X, Y, 10)) continue;
+        oval(fb, floorf(X) + .5f, floorf(Y) + .5f, (h->r + .5f) * s, (h->r + .5f) * s, false); if (!big || h->r < 6) continue;
         /* the inside edge catches the light, and slides round as you tip it */
-        const float lx = -1.2f - (g->tx * .13f), ly = -1.2f - (g->ty * .13f), l = sqrtf((lx * lx) + (ly * ly)) * 3.6f;
-        for (int j = -6; j <= 6; ++j) for (int k = -6; k <= 6; ++k) { const int d = (j * j) + (k * k); if (d < 18 || d > 30) continue; if (((float)k * lx) + ((float)j * ly) > l) px(fb, X + k, Y + j, true); }
-    }
-    if (big) for (int i = 0; i < g->gifts; ++i) { const int X = SX(g->gift[i].x), Y = SY(g->gift[i].y); if (g->gift[i].gone <= 0 && !OFF(X, Y, 9)) gift_(fb, X, Y, g->gift[i].kind, g->t); }
-    const bool under = g->hid || covered(g, (int)(g->x - g->r), (int)g->y) || covered(g, (int)(g->x + g->r), (int)g->y) || covered(g, (int)g->x, (int)(g->y - g->r)) || covered(g, (int)g->x, (int)(g->y + g->r));
-    for (int pass = 0; pass < 2; ++pass) {           /* things with a top go over the marble when it's under them */
-        if (marble && g->size > .05f && pass == (under ? 0 : 1)) {
-            const bool up = g->pc >= 0 && g->pr >= 0 && in_(g, g->pc, g->pr) && g->kind[g->pr][g->pc] == 'X' && !g->below; const float lift = up ? ease((HALF - fabsf(g->x - (float)(EDGE + (g->pc * PITCH) + HALF))) / 12) : 0;      /* bigger as it climbs towards you */
-            const float x = (g->x - ox) * s, y = ((g->y - oy) * s) - (lift * 2), R = g->r * s * g->size * (1 + (lift * .2f)); if (big && g->scene != S_FALL) oval(fb, floorf(x) + .5f, floorf(y) + .5f, R + 1, R + 1, true);
-            int kind = g->scene == S_FALL ? g->bag[g->lost ? g->lost - 1 : 0] % KINDS : mine(g); float look[9]; const float *m = g->m; if (kind == EYE) { kind = stare(g, look); if (g->scene == S_FALL) kind = SCARED; m = look; }
-            ball_(fb, m, x, y, fmaxf(R, 1.9f), kind); if (g->power == P_FLOAT && big && (g->power_s > 2 || fmodf(g->power_s, .3f) < .15f)) for (int i = 0; i < 12; ++i) { const float a = ((float)i / 12 * TAU) + (g->t * 2); px(fb, (int)floorf(x + .5f + (cosf(a) * 9)), (int)floorf(y + .5f + (sinf(a) * 9)), (i & 1) != 0); }
-        }
-        if (pass) break;
-        for (int r = 0; r < g->rows; ++r) for (int c = 0; c < g->cols; ++c) {
-            const char k = g->kind[r][c]; if (k != 'T' && k != 'X') continue; const int x = EDGE + (c * PITCH), y = EDGE + (r * PITCH); if (OFF(SX(x + HALF), SY(y + HALF), 24)) continue;
-            if (k == 'X') { const int x0 = SX(x), x1 = SX(x + PITCH), y0 = SY(y + HALF - DECK), y1 = SY(y + HALF + DECK); box(fb, x0, y0, x1 - x0, y1 - y0, true); if (!big) { box(fb, x0, y0, x1 - x0, 1, false); box(fb, x0, y1, x1 - x0, 1, false); } continue; }      /* one way goes straight over the other */
-            if (big) continue;
-            const int x0 = SX(x), y0 = SY(y), x1 = SX(x + PITCH), y1 = SY(y + PITCH), X = SX(x + HALF), Y = SY(y + HALF); box(fb, x0, y0, x1 - x0, y1 - y0, true);      /* from far away a tunnel is a line with a bar at each end */
-            for (int d = 0; d < 4; ++d) if (g->join[r][c] & (1 << d)) {
-                if (d == 0) box(fb, X, Y, x1 - X, 1, false); else if (d == 2) box(fb, x0, Y, X - x0 + 1, 1, false); else if (d == 1) box(fb, X, Y, 1, y1 - Y, false); else box(fb, X, y0, 1, Y - y0 + 1, false);
-                const int C = c + (d == 0) - (d == 2), Q = r + (d == 1) - (d == 3); if (in_(g, C, Q) && g->kind[Q][C] == 'T') continue;
-                if (d == 0) box(fb, x1 - 1, y0, 1, y1 - y0, false); else if (d == 2) box(fb, x0, y0, 1, y1 - y0, false); else if (d == 1) box(fb, x0, y1 - 1, x1 - x0, 1, false); else box(fb, x0, y0, x1 - x0, 1, false);
-            }
-        }
-    }
-    /* the walls. What's drawn is exactly what the marble bumps into */
-    for (int pass = 0; pass < 2; ++pass) {
-    for (int i = 0; i < g->walls; ++i) {
-        const ma_wall_t *w = &g->wall[i]; const int x0 = SX(w->x0), y0 = SY(w->y0); int x1 = SX(w->x1), y1 = SY(w->y1); if (x1 <= x0) x1 = x0 + 1; if (y1 <= y0) y1 = y0 + 1; if (x1 < 0 || y1 < 0 || x0 > 127 || y0 > 63) continue;
-        if (!pass) box(fb, x0, y0, x1 - x0, y1 - y0, false); else if (big) box(fb, x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2, true); else if (w->x1 - w->x0 > 30 && w->y1 - w->y0 > 30) box(fb, x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2, true);
-    }
-    if (!big && pass) for (int r = 0; r < g->rows; ++r) for (int c = 0; c < g->cols; ++c) if (g->kind[r][c] == '=') { const int n = s > .24f ? 3 : 1; box(fb, SX(EDGE + (c * PITCH) + HALF) - (n / 2), SY(EDGE + (r * PITCH) + HALF) - (n / 2), n, n, false); }
-    if (big) for (int r = 0; r < g->rows; ++r) for (int c = 0; c < g->cols; ++c) {      /* a tunnel is a solid block with a way in at each end. A crossing has a wall down both sides, with a way under */
-        const char k = g->kind[r][c]; if (k != 'T' && k != 'X') continue; const int x = SX(EDGE + (c * PITCH)), y = SY(EDGE + (r * PITCH)); if (OFF(x + HALF, y + HALF, 26)) continue; 
-        if (k == 'X') { for (int e = 0; e < 2; ++e) box(fb, x - 3 + pass, y + (e ? HALF + DECK : 0) + pass, PITCH + 6 - (pass * 2), HALF - DECK - (pass * 2), pass); continue; }
-        bool near_[4]; for (int d = 0; d < 4; ++d) near_[d] = mouth_(g, c, r, d);
-        const int x0 = x - (near_[2] ? 0 : 3) + pass, x1 = x + PITCH + (near_[0] ? 0 : 3) - pass, y0 = y - (near_[3] ? 0 : 3) + pass, y1 = y + PITCH + (near_[1] ? 0 : 3) - pass; box(fb, x0, y0, x1 - x0, y1 - y0, pass);
-    }
-    }
-    if (big) for (int r = 0; r < g->rows; ++r) for (int c = 0; c < g->cols; ++c) {
-        const char k = g->kind[r][c]; if (k != 'T' && k != 'X' && k != '=') continue; const int x = SX(EDGE + (c * PITCH)), y = SY(EDGE + (r * PITCH)); if (OFF(x + HALF, y + HALF, 26)) continue;
-        if (k == 'X') { if (mouth_(g, c, r, 3)) arch_(fb, x + 6, y, 24, 5, 3); if (mouth_(g, c, r, 1)) arch_(fb, x + 6, y + PITCH - 5, 24, 5, 1); continue; }
-        box(fb, x + 9, y + 9, 18, 18, false); box(fb, x + 10, y + 10, 16, 16, true); if (k == '=') continue;      /* a square on top means it's solid. A tunnel's the same, with a way in */
-        for (int d = 0; d < 4; ++d) { if (!mouth_(g, c, r, d)) continue; if (d == 0) arch_(fb, x + PITCH - 6, y + 6, 6, 24, 0); else if (d == 2) arch_(fb, x, y + 6, 6, 24, 2); else if (d == 1) arch_(fb, x + 6, y + PITCH - 6, 24, 6, 1); else arch_(fb, x + 6, y, 24, 6, 3); }
-    }
-    if (marble && under && big && g->size > .95f) {      /* its outline shows through, so you never lose it */
-        const int X = (int)floorf(g->x - ox), Y = (int)floorf(g->y - oy), in = (int)((g->r - 1) * (g->r - 1)), out = (int)(g->r * g->r);
-        for (int j = -7; j <= 7; ++j) for (int i = -7; i <= 7; ++i) { const int d = (i * i) + (j * j), u = X + i, v = Y + j; if (d <= out && d > in && u >= 0 && v >= 0 && u < MA_W && v < MA_H && covered(g, u + (int)ox, v + (int)oy)) px(fb, u, v, !((fb[((v >> 3) * MA_W) + u] >> (v & 7)) & 1)); }
+        const float lx = -1.2f - (g->tx * .13f), ly = -1.2f - (g->ty * .13f), l = sqrtf((lx * lx) + (ly * ly)) * 3.6f; const int x0 = (int)floorf(X), y0 = (int)floorf(Y);
+        for (int j = -6; j <= 6; ++j) for (int k = -6; k <= 6; ++k) { const int d = (j * j) + (k * k); if (d < 18 || d > 30) continue; if (((float)k * lx) + ((float)j * ly) > l) px(fb, x0 + k, y0 + j, true); }
     }
     for (int i = 0; i < g->doors; ++i) {              /* revolving doors */
-        const ma_door_t *p = &g->door[i]; const int X = SX(p->x), Y = SY(p->y); if (OFF(X, Y, 18)) continue; const float L = BAR * s, c_ = cosf(p->a) * L, s_ = sinf(p->a) * L; line(fb, (float)X + .5f - c_, (float)Y + .5f - s_, (float)X + .5f + c_, (float)Y + .5f + s_, big ? 1.6f : .5f, false); if (big) oval(fb, (float)X + .5f, (float)Y + .5f, 1, 1, true);
+        const ma_door_t *p = &g->door[i]; const int X = SX(p->x), Y = SY(p->y); if (OFF(X, Y, 30)) continue; ma_wall_t w; door_ends(p, p->a, &w);
+        line(fb, ((w.x0 - ox) * s), ((w.y0 - oy) * s), ((w.x1 - ox) * s), ((w.y1 - oy) * s), big ? DOOR_T + .1f : .5f, false); if (big) oval(fb, (float)X + .5f, (float)Y + .5f, 1, 1, true);
     }
-    for (int i = 0; i < g->gates; ++i) {              /* a dark bar that slides along a slot in the floor */
-        const ma_wall_t w = gate_box(&g->gate[i], g->gate[i].at), f = gate_box(&g->gate[i], 1); if (!big) { BOX(f.x0, f.y0, f.x1, f.y1, true); continue; }
-        if (g->gate[i].tall) BOX(f.x0 + 2, f.y0, f.x0 + 3, f.y1, false); else BOX(f.x0, f.y0 + 2, f.x1, f.y0 + 3, false);
-        BOX(w.x0, w.y0, w.x1, w.y1, false);
+    const bool under = g->hid && marble;
+    if (marble && g->size > .05f) {
+        const float x = (g->x - ox) * s, y = (g->y - oy) * s, R = g->r * s * g->size; if (big && g->scene != S_FALL) oval(fb, floorf(x) + .5f, floorf(y) + .5f, R + 1, R + 1, true);
+        int kind = g->scene == S_FALL ? g->bag[g->lost ? g->lost - 1 : 0] % KINDS : mine(g); float look[9]; const float *m = g->m; if (kind == EYE) { kind = stare(g, look); if (g->scene == S_FALL) kind = SCARED; m = look; }
+        ball_(fb, m, x, y, fmaxf(R, 1.9f), kind);
+    }
+    for (int i = 0; i < g->roofs; ++i) roof_(fb, SX(g->roof[i][0]), SY(g->roof[i][1]), SX(g->roof[i][2]), SY(g->roof[i][3]), big);
+    if (under && big && g->size > .95f) {             /* its outline shows through, so you never lose it */
+        const int X = (int)floorf(g->bx), Y = (int)floorf(g->by), in = (int)((g->r - 1) * (g->r - 1)), out = (int)(g->r * g->r);
+        for (int j = -7; j <= 7; ++j) for (int i = -7; i <= 7; ++i) { const int d = (i * i) + (j * j), u = X + i, v = Y + j; if (d <= out && d > in && u >= 0 && v >= 0 && u < MA_W && v < MA_H && roofed(g, (float)u + ox, (float)v + oy)) px(fb, u, v, !((fb[((v >> 3) * MA_W) + u] >> (v & 7)) & 1)); }
     }
 #undef SX
 #undef SY
-#undef BOX
 #undef OFF
 }
 static void aim(ma_t *g, float dt, bool snap)        /* the view runs a little ahead of the marble */
 {
     const float wx = BW < 128 ? (float)(BW - 128) / 2 : clampf(g->x + (g->vx * .22f) - 64, -3, (float)BW - 125), wy = clampf(g->y + (g->vy * .12f) - 31, -3, (float)BH - 61), k = snap ? 1 : 1 - expf(-dt * 5); g->cx += (wx - g->cx) * k; g->cy += (wy - g->cy) * k;
 }
-#define DARK (MA_LEVELS - 1)   /* the last board is played with the lights out */
+#define DARK_ (LEVEL[g->level].flags & LV_DARK)      /* a board played with the lights out */
 #define GLOW 27.0f
 static void dark(ma_t *g, float r)                   /* only what's near the marble can be seen */
 {
     const int X = (int)floorf(g->bx), Y = (int)floorf(g->by), in = (int)(r * r);
     for (int y = 0; y < MA_H; ++y) for (int x = 0; x < MA_W; ++x) { const int d = ((x - X) * (x - X)) + ((y - Y) * (y - Y)); if (d > in) px(g->fb, x, y, false); }
 }
-static void play_view(ma_t *g) { board(g, floorf(g->cx + .5f), floorf(g->cy + .5f), 1, true); if (g->level == DARK) { if (g->scene != S_WIN) dark(g, GLOW + (g->flash * 30) + sinf(g->t * 5) * .7f); else if (g->st < .8f) dark(g, GLOW + (g->st * 160)); } }
+static void play_view(ma_t *g) { board(g, floorf(g->cx + .5f), floorf(g->cy + .5f), 1, true); if (DARK_) { if (g->scene != S_WIN) dark(g, GLOW + (g->flash * 30) + sinf(g->t * 5) * .7f); else if (g->st < .8f) dark(g, GLOW + (g->st * 160)); } }
 static void map_view(ma_t *g, float k)               /* k: 0 the whole board, 1 right up close */
 {
     const float F = zoom_(g), q = ease(k), s = F * powf(1 / F, q), fx = ((float)BW - (128 / F)) / 2, fy = ((float)BH - (64 / F)) / 2, u = F > .95f ? q : (1 / s - 1 / F) / (1 - 1 / F); board(g, fx + ((g->cx - fx) * u), fy + ((g->cy - fy) * u), s, k > .25f || fmodf(g->t, .5f) < .33f);
@@ -149,17 +87,16 @@ static void map_view(ma_t *g, float k)               /* k: 0 the whole board, 1 
 /* ---------------------------------------------------------------- what happens */
 static const uint16_t T_FLAT[] = {392, 5, 523, 5, 494, 12, 0, 0}, T_ONE[] = {330, 7, 0, 0}, T_GO[] = {494, 5, 659, 16, 0, 0}, T_SAVE[] = {698, 4, 1, 2, 932, 8, 0, 0},
     T_FALL[] = {1500, 3, 1320, 3, 1160, 3, 1010, 3, 880, 3, 760, 3, 650, 4, 1, 12, 170, 3, 1, 9, 150, 3, 1, 6, 160, 3, 1, 4, 140, 3, 1, 3, 150, 2, 1, 2, 130, 2, 0, 0},      /* down the hole, then rattling round inside the box */
-    T_WIN[] = {523, 6, 494, 6, 523, 6, 698, 12, 1, 4, 659, 6, 698, 6, 1047, 10, 1, 3, 1047, 22, 0, 0}, T_LOOK[] = {587, 3, 440, 4, 0, 0}, T_WHEE[] = {392, 2, 440, 2, 494, 2, 554, 2, 622, 2, 698, 2, 784, 3, 880, 4, 0, 0}, T_DROP[] = {880, 3, 740, 3, 622, 3, 523, 4, 1, 8, 196, 3, 1, 5, 185, 3, 0, 0}, T_QUACK[] = {415, 4, 330, 5, 1, 4, 440, 4, 349, 8, 0, 0}, T_FOUND[] = {587, 7, 740, 7, 659, 7, 880, 12, 1, 5, 831, 7, 988, 22, 0, 0}, T_PICK[] = {1245, 3, 1, 2, 1661, 4, 0, 0}, T_OUT[] = {440, 10, 415, 10, 392, 10, 370, 14, 1, 6, 294, 8, 1, 3, 277, 8, 1, 3, 262, 30, 0, 0}, T_SMALL[] = {740, 4, 988, 4, 1319, 4, 1760, 6, 0, 0}, T_FLOAT[] = {440, 6, 466, 6, 494, 6, 523, 6, 554, 10, 0, 0}, T_OVER[] = {523, 4, 392, 7, 0, 0},
+    T_WIN[] = {523, 6, 494, 6, 523, 6, 698, 12, 1, 4, 659, 6, 698, 6, 1047, 10, 1, 3, 1047, 22, 0, 0}, T_LOOK[] = {587, 3, 440, 4, 0, 0}, T_WHEE[] = {392, 2, 440, 2, 494, 2, 554, 2, 622, 2, 698, 2, 784, 3, 880, 4, 0, 0}, T_DROP[] = {880, 3, 740, 3, 622, 3, 523, 4, 1, 8, 196, 3, 1, 5, 185, 3, 0, 0}, T_QUACK[] = {415, 4, 330, 5, 1, 4, 440, 4, 349, 8, 0, 0}, T_FOUND[] = {587, 7, 740, 7, 659, 7, 880, 12, 1, 5, 831, 7, 988, 22, 0, 0}, T_PICK[] = {1245, 3, 1, 2, 1661, 4, 0, 0}, T_OUT[] = {440, 10, 415, 10, 392, 10, 370, 14, 1, 6, 294, 8, 1, 3, 277, 8, 1, 3, 262, 30, 0, 0}, T_OVER[] = {523, 4, 392, 7, 0, 0},
     T_ALL[] = {392, 8, 440, 8, 494, 8, 587, 14, 1, 4, 554, 6, 587, 6, 659, 6, 740, 14, 1, 4, 880, 8, 740, 8, 1175, 34, 0, 0};
 static void play(ma_t *g, const uint16_t *t) { g->tune = t; g->tune_i = 0; g->tune_s = 0; }
 static void go(ma_t *g, uint8_t s) { g->scene = s; g->st = 0; g->ready_s = 0; g->beats = 0; }
 static void note(ma_t *g, const char *s) { (void)snprintf(g->note, sizeof(g->note), "%s", s); g->note_ms = g->now + 1400; }
 static void place(ma_t *g, int i)
 {
-    g->x = (float)g->cell[i].x + .5f; g->y = (float)g->cell[i].y + .5f; g->vx = g->vy = 0; g->size = 1; g->near = 99; feel(g); g->ax = g->ay = 0; g->r = g->full; g->power = P_NONE; g->power_s = 0; g->below = g->hid = false; g->pc = (int8_t)(((int)g->x - EDGE) / PITCH); g->pr = (int8_t)(((int)g->y - EDGE) / PITCH); (void)memset(g->crumb, 0, sizeof(g->crumb));
-    for (int k = 0; k < g->gifts; ++k) g->gift[k].gone = 0;
+    const ma_spot_t p = i ? g->safe[i - 1] : g->start; g->x = (float)p.x + .5f; g->y = (float)p.y + .5f; g->vx = g->vy = 0; g->size = 1; g->near = 99; feel(g); g->ax = g->ay = 0; g->r = g->full; g->power = P_NONE; g->power_s = 0; g->hid = false; g->prog = -1; progress_(g);
 }
-static void fresh(ma_t *g, int level) { load(g, level); g->at = g->saved = g->lost = 0; g->worn = 0; g->onward = false; g->clock = 0; g->record = false; place(g, 0); aim(g, 0, true); go(g, S_MAP); }
+static void fresh(ma_t *g, int level) { load(g, level); g->saved = g->lost = 0; g->worn = 0; g->onward = false; g->clock = 0; g->record = false; place(g, 0); aim(g, 0, true); go(g, S_MAP); }
 static void clock_(char *t, uint32_t ms) { const unsigned s = (unsigned)(ms / 1000); if (s < 60) (void)sprintf(t, "%u.%u", s, (unsigned)(ms / 100 % 10)); else (void)sprintf(t, "%u:%02u.%u", s / 60 > 99 ? 99 : s / 60, s % 60, (unsigned)(ms / 100 % 10)); }
 static void led(ma_t *g, int i, float r, float gr, float b) { g->leds[i][0] = (uint8_t)clampf(r, 0, 255); g->leds[i][1] = (uint8_t)clampf(gr, 0, 255); g->leds[i][2] = (uint8_t)clampf(b, 0, 255); }
 static const uint8_t ORD[MA_LEDS] = {2, 3, 4, 5, 1, 0, 8, 7, 6};      /* each light's place going round */
@@ -170,7 +107,7 @@ static void title_lights(ma_t *g);
    Red is a lost marble. Confetti is a win */
 static void lights(ma_t *g, float dt)
 {
-    static const float HUE[3][3] = {{0, 0, 0}, {0, 70, 255}, {170, 0, 255}}; const float far = (float)g->at / (float)(g->cells > 1 ? g->cells - 1 : 1) * MA_LEDS, fear = clampf((13 - g->near) / 10, 0, 1), full = clampf(g->rest / REST_FOR, 0, 1);
+    static const float HUE[3][3] = {{0, 0, 0}, {0, 70, 255}, {170, 0, 255}}; const float far = g->prog / (g->plen > 1 ? g->plen : 1) * MA_LEDS, fear = clampf((13 - g->near) / 10, 0, 1), full = clampf(g->rest / REST_FOR, 0, 1);
     const bool party = g->scene == S_WIN || g->scene == S_DONE || g->scene == S_FOUND || (g->scene == S_SCORE && g->st < 4) || (g->scene == S_SKEE && ((g->sk.part == K_SUNK && g->sk.worth >= 40) || g->sk.part == K_OVER));
     if (party) { g->pop_s += dt; while (g->pop_s > .045f) { g->pop_s -= .045f; const int i = (int)(rnd(g) % MA_LEDS), h = (int)(rnd(g) % 6); static const uint8_t C[6][3] = {{255, 0, 40}, {255, 150, 0}, {60, 255, 0}, {0, 190, 255}, {60, 40, 255}, {255, 0, 200}}; for (int j = 0; j < 3; ++j) g->pop[i][j] = C[h][j]; } }
     if (g->scene == S_TITLE) { title_lights(g); return; }
@@ -201,6 +138,14 @@ static void lights(ma_t *g, float dt)
             if (!g->power && fear > 0) { c[0] = (c[0] * (1 - fear)) + (255 * fear); c[1] = (c[1] * (1 - fear)) + (95 * fear); c[2] *= 1 - fear; k = fmaxf(k, fear * .4f) * (.45f + (.55f * (fmodf(g->t, .24f) < .12f))); }      /* and flicker */
         }
         const float f = g->flash; led(g, i, (c[0] * k) + (f * 160), (c[1] * k) + (f * 160), (c[2] * k) + (f * 160));
+    }
+}
+static void glow(ma_t *g, int kind, float k)         /* the lights take the marble's own two colours */
+{
+    const ma_kind_t *K = &KIND[kind % KINDS];
+    for (int i = 0; i < MA_LEDS; ++i) {
+        float u = part_(((float)ORD[i] / MA_LEDS * (kind == 5 || kind == 6 ? 3 : (kind == 1 ? 2 : 1))) - (g->t * .35f)), w = u < .34f ? 1 : 0; if (kind == 3) w = part_((g->t * .9f) + ((float)((i * 5) % 9) / 9)) < .13f ? 1 : 0;      /* stars twinkle */
+        led(g, i, ((K->main[0] * (1 - w)) + (K->other[0] * w)) * k, ((K->main[1] * (1 - w)) + (K->other[1] * w)) * k, ((K->main[2] * (1 - w)) + (K->other[2] * w)) * k);
     }
 }
 static void label(ma_t *g, int y, const char *s, int k) { const int w = text_w(s, k); box(g->fb, 64 - (w / 2) - 5, y - 4, w + 10, (7 * k) + 8, true); box(g->fb, 64 - (w / 2) - 4, y - 3, w + 8, (7 * k) + 6, false); mid(g->fb, 64, y, s, k, true); }
@@ -234,7 +179,7 @@ static void map_card(ma_t *g, const char *name)      /* the level, your best tim
     int x = 64 - (l / 2); text(fb, x, y + 18, t, 1, true); if (p) { x += c + 13; oval(fb, (float)x + .5f, (float)y + 21.5f, 6.5f, 6.5f, true); medal(fb, x, y + 21); text(fb, x + 9, y + 18, "PERFECT", 1, true); }
 }
 /* choosing a level: the whole board in the middle, your best time, and no rush. Nothing starts until you press A */
-static void browse(ma_t *g, int n) { g->lost = 0; g->worn = 0; if (n < MA_LEVELS) { load(g, n); g->at = g->saved = 0; place(g, 0); } else g->level = (uint8_t)n; go(g, S_LEVELS); }
+static void browse(ma_t *g, int n) { g->lost = 0; g->worn = 0; if (n < MA_LEVELS) { load(g, n); g->saved = 0; place(g, 0); } else g->level = (uint8_t)n; go(g, S_LEVELS); }
 static void levels_screen(ma_t *g)
 {
     uint8_t *fb = g->fb; char t[32], n[16]; const bool bonus = g->level >= MA_LEVELS; (void)memset(fb, 0xFF, sizeof(g->fb));
@@ -249,14 +194,6 @@ static void levels_screen(ma_t *g)
 static bool has_bag(const ma_t *g) { for (int i = 0; i < 3; ++i) if (g->bag[i] >= KINDS || !got(g, g->bag[i])) return false; return true; }
 static void empty(ma_t *g) { if (has_bag(g)) (void)memcpy(g->had, g->bag, 3); (void)memset(g->bag, 0xFF, 3); }      /* remembers the old three, in case you change your mind */
 static int where_(const ma_t *g, int kind) { for (int i = 0; i < g->picked; ++i) if (g->bag[i] == kind) return i; return -1; }
-static void glow(ma_t *g, int kind, float k)         /* the lights take the marble's own two colours */
-{
-    const ma_kind_t *K = &KIND[kind % KINDS];
-    for (int i = 0; i < MA_LEDS; ++i) {
-        float u = part_(((float)ORD[i] / MA_LEDS * (kind == 5 || kind == 6 ? 3 : (kind == 1 ? 2 : 1))) - (g->t * .35f)), w = u < .34f ? 1 : 0; if (kind == 3) w = part_((g->t * .9f) + ((float)((i * 5) % 9) / 9)) < .13f ? 1 : 0;      /* stars twinkle */
-        led(g, i, ((K->main[0] * (1 - w)) + (K->other[0] * w)) * k, ((K->main[1] * (1 - w)) + (K->other[1] * w)) * k, ((K->main[2] * (1 - w)) + (K->other[2] * w)) * k);
-    }
-}
 static void slots(ma_t *g, int cx, int y, int full, int from)      /* three places for marbles. Empty ones are just a ring */
 {
     for (int i = 0; i < 3; ++i) { const float x = (float)(cx + ((i - 1) * 15)); if (i >= from && i < full) ball_(g->fb, g->m, x, (float)y, 5.5f, g->bag[i]); else { oval(g->fb, x + .5f, (float)y + .5f, 5.5f, 5.5f, false); oval(g->fb, x + .5f, (float)y + .5f, 4.5f, 4.5f, true); } }
@@ -280,7 +217,7 @@ static void pick_screen(ma_t *g, float dt)
     box(fb, 0, 0, MA_W, 14, false); text(fb, 4, 4, shut ? "???" : KIND[g->look].name, 1, true);
     for (int i = 0; i < 3; ++i) { const float x = (float)(92 + (i * 14)); oval(fb, x + .5f, 6.5f, i < g->picked ? 6.5f : 5.5f, i < g->picked ? 6.5f : 5.5f, true); if (i < g->picked) { static const float F[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; ball_(fb, F, x, 6, 5.5f, g->bag[i]); } else oval(fb, x + .5f, 6.5f, 4.5f, 4.5f, false); }
     if (shut) {
-        char t[16]; const char *a = "BEAT ALL 15", *b = "LEVELS"; if (g->look == CLAM) { (void)snprintf(t, sizeof(t), "SCORE %d", SK_GOAL); a = t; b = "ON THE BONUS"; } else if (g->look == EYE) { int n = 0; for (int i = 0; i < MA_LEVELS; ++i) n += (g->perfect >> i) & 1; a = "PERFECT ON"; (void)snprintf(t, sizeof(t), "%d OF %d", n, MA_LEVELS); b = t; }
+        char t[16]; const char *a = "BEAT ALL 20", *b = "LEVELS"; if (g->look == CLAM) { (void)snprintf(t, sizeof(t), "SCORE %d", SK_GOAL); a = t; b = "ON THE BONUS"; } else if (g->look == EYE) { int n = 0; for (int i = 0; i < MA_LEVELS; ++i) n += (g->perfect >> i) & 1; a = "PERFECT ON"; (void)snprintf(t, sizeof(t), "%d OF %d", n, MA_LEVELS); b = t; }
         mid(fb, 89, 19, "TO WIN IT", 1, false); box(fb, 66, 28, 46, 1, false); mid(fb, 89, 32, a, 1, false); mid(fb, 89, 42, b, 1, false);
     } else for (int i = 0; i < 4; ++i) { const int y = 17 + (i * 9); text(fb, 55, y, N[i], 1, false); for (int k = 0; k < 5; ++k) { const bool on = k < KIND[g->look].stat[i] && (float)k < (g->t - g->since) * 22; if (on) box(fb, 95 + (k * 6), y + 1, 5, 5, false); else box(fb, 97 + (k * 6), y + 3, 1, 1, false); } }      /* the bars grow in as it lands */
     const char *s = g->picked >= 3 ? "ALL SET!" : (shut ? "LOCKED" : (mine_ ? "A: PUT BACK" : "A: PICK")); mid(fb, 89, 55, s, 1, false); if (g->picked < 3) { const int k = (int)(g->t * 2.5f) & 1; arrow_(fb, 57 - k, 58, -1, false); arrow_(fb, 120 + k, 58, 1, false); }
@@ -289,15 +226,14 @@ static void pick_screen(ma_t *g, float dt)
 #define PAGES 2
 static void help_screen(ma_t *g)
 {
-    static const char *const H[PAGES] = {"TILT TO ROLL IT", "THE RULES"}, *const R[4] = {"3 MARBLES A LEVEL", "DIAMONDS SAVE YOU", "LOSE ALL 3: START OVER", "LOSE NONE: PERFECT"}, *const T[6] = {"HOLE", "SAFE", "FINISH", "TINY", "TUNNEL", "FLOAT"};
+    static const char *const H[PAGES] = {"TILT TO ROLL IT", "THE RULES"}, *const R[4] = {"3 MARBLES A LEVEL", "DIAMONDS SAVE YOU", "LOSE ALL 3: START OVER", "LOSE NONE: PERFECT"}, *const T[4] = {"HOLE", "SAFE", "FINISH", "ROOF"};
     uint8_t *fb = g->fb; (void)memset(fb, 0xFF, sizeof(g->fb)); box(fb, 0, 0, MA_W, 11, false); mid(fb, 64, 2, H[g->page], 1, true); const int k = (int)(g->t * 2.5f) & 1; if (g->page) arrow_(fb, 8 - k, 5, -1, true); arrow_(fb, 119 + k, 5, 1, true);
-    if (g->page == 0) for (int i = 0; i < 6; ++i) {
-        const int X = 13 + ((i & 1) * 64), Y = 21 + ((i / 2) * 17); text(fb, X + 13, Y - 3, T[i], 1, false);
+    if (g->page == 0) for (int i = 0; i < 4; ++i) {
+        const int X = 13 + ((i & 1) * 64), Y = 24 + ((i / 2) * 22); text(fb, X + 13, Y - 3, T[i], 1, false);
         if (i == 0) { oval(fb, (float)X + .5f, (float)Y + .5f, 7.5f, 7.5f, false); for (int j = -6; j <= 6; ++j) for (int q = -6; q <= 6; ++q) { const int d = (j * j) + (q * q); if (d >= 18 && d <= 30 && j + q < -5) px(fb, X + q, Y + j, true); } }
         else if (i == 1) { for (int j = -6; j <= 6; ++j) for (int q = -6; q <= 6; ++q) if ((j < 0 ? -j : j) + (q < 0 ? -q : q) == 6) px(fb, X + q, Y + j, false); }
         else if (i == 2) { for (int j = 0; j < 16; ++j) for (int q = 0; q < 16; ++q) if (((j / 4) + (q / 4)) & 1) px(fb, X - 8 + q, Y - 8 + j, false); }
-        else if (i == 4) { box(fb, X - 9, Y - 7, 18, 14, false); box(fb, X - 8, Y - 6, 16, 12, true); arch_(fb, X - 6, Y + 1, 12, 6, 1); }
-        else gift_(fb, X, Y, i == 3 ? P_SMALL : P_FLOAT, g->t);
+        else roof_(fb, X - 9, Y - 7, X + 9, Y + 7, true);
     }
     else for (int i = 0; i < 4; ++i) mid(fb, 64, 15 + (i * 12), R[i], 1, false);
 }
@@ -343,7 +279,7 @@ static void lost_panel(ma_t *g)                      /* which one's gone, and wh
 }
 void ma_init(ma_t *g, uint32_t seed, uint32_t now)
 {
-    uint32_t best[MA_LEVELS]; (void)memcpy(best, g->best, sizeof(best)); uint8_t bag[3]; (void)memcpy(bag, g->bag, 3); const uint8_t up = g->up, far = g->reached; const bool clam = g->clam; const uint8_t kept = g->sk.kept; const uint16_t sb = g->sk.best, perf = g->perfect; const uint8_t outs = g->outs; const bool m = g->mute, unlit = g->unlit, champ = g->champ; (void)memset(g, 0, sizeof(*g)); (void)memset(g->had, 0xFF, 3); (void)memcpy(g->best, best, sizeof(best)); g->reached = far < MA_LEVELS ? far : 0; g->champ = champ; g->sk.best = sb; g->sk.kept = kept > 3 ? 3 : kept; g->clam = clam; g->perfect = perf & ALL_PERFECT; g->outs = outs; (void)memcpy(g->bag, bag, 3); if (!has_bag(g)) empty(g); g->up = up; g->mute = m; g->unlit = unlit; g->rnd = seed | 1U; g->now = now; g->m[0] = g->m[4] = g->m[8] = 1; g->r = BALL; spin(g, 3, 2); fresh(g, g->reached); go(g, S_TITLE);
+    uint32_t best[MA_LEVELS]; (void)memcpy(best, g->best, sizeof(best)); uint8_t bag[3]; (void)memcpy(bag, g->bag, 3); const uint8_t up = g->up, far = g->reached; const bool clam = g->clam; const uint8_t kept = g->sk.kept; const uint16_t sb = g->sk.best; const uint32_t perf = g->perfect; const uint8_t outs = g->outs; const bool m = g->mute, unlit = g->unlit, champ = g->champ; uint8_t *const map = g->map; (void)memset(g, 0, sizeof(*g)); g->map = map; (void)memset(g->had, 0xFF, 3); (void)memcpy(g->best, best, sizeof(best)); g->reached = far < MA_LEVELS ? far : 0; g->champ = champ; g->sk.best = sb; g->sk.kept = kept > 3 ? 3 : kept; g->clam = clam; g->perfect = perf & ALL_PERFECT; g->outs = outs; (void)memcpy(g->bag, bag, 3); if (!has_bag(g)) empty(g); g->up = up; g->mute = m; g->unlit = unlit; g->rnd = seed | 1U; g->now = now; g->m[0] = g->m[4] = g->m[8] = 1; g->r = BALL; spin(g, 3, 2); fresh(g, g->reached); go(g, S_TITLE);
 }
 static void found(ma_t *g, int kind) { g->found = (uint8_t)kind; g->rest = 0; g->save_dirty = true; play(g, T_FOUND); go(g, S_FOUND); }
 #include "ma_skee.inc"
@@ -411,7 +347,7 @@ void ma_press(ma_t *g, uint8_t b, uint32_t now)
 }
 void ma_tick(ma_t *g, float dt, uint32_t now)
 {
-    uint8_t *fb = g->fb; char t[40], n[16]; dt = clampf(dt, 0, .1f); g->now = now; g->t += dt; if (g->t > 3600) { g->t -= 3600; g->since -= 3600; } g->st += dt; g->flash = fmaxf(0, g->flash - (dt * 5)); (void)memset(fb, 0, sizeof(g->fb));
+    uint8_t *fb = g->fb; char t[40], n[16]; dt = clampf(dt, 0, .1f); g->now = now; g->t += dt; if (g->t > 3600) { g->t -= 3600; g->since -= 3600; } g->st += dt; g->flash = fmaxf(0, g->flash - (dt * 5)); g->save_s = fmaxf(0, g->save_s - dt); (void)memset(fb, 0, sizeof(g->fb));
     if (lying(g)) g->still_s += dt; else g->still_s = 0;
     for (int i = 0; i < 2; ++i) if (((g->scene <= S_REST && g->scene != S_TITLE) || seated(g)) && fabsf(g->grav[i]) > 550 && fabsf(g->grav[i]) > 1.6f * fabsf(g->grav[1 - i]) && g->shake < 4) { const uint8_t u = (uint8_t)((i * 2) + (g->grav[i] < 0)); if (u != g->up && (g->turn_s += dt) > .8f) { g->up = u; g->turn_s = 0; g->save_dirty = true; } }
     tilt_(g); if (g->scene <= S_REST || (g->scene >= S_LOOK && g->scene != S_SKEE)) g->tx = g->ty = 0;
@@ -438,42 +374,40 @@ void ma_tick(ma_t *g, float dt, uint32_t now)
         break;
     case S_REST: rest_screen(g, dt); if (g->rest >= REST_FOR && g->st > 1.5f) { g->rest = 0; if (g->choose) { g->choose = false; browse(g, g->level); } else fresh(g, g->level); } break;
     case S_MAP: {                                     /* the whole board, until you pick it up and hold it level */
-        map_view(g, 0); (void)snprintf(t, sizeof(t), "%d. %s", g->level + 1, LEVEL[g->level].name); const float look = g->level == DARK ? 8 : 3.6f; if (g->st < 2.3f) map_card(g, t); else if (g->level == DARK && g->st < 3.8f) label(g, 29, "REMEMBER THE WAY", 1);
+        map_view(g, 0); (void)snprintf(t, sizeof(t), "%d. %s", g->level + 1, LEVEL[g->level].name); const float look = DARK_ ? 8 : 3.6f; if (g->st < 2.3f) map_card(g, t); else if (DARK_ && g->st < 3.8f) label(g, 29, "REMEMBER THE WAY", 1);
         const bool held = g->shake > .24f && g->still_s <= 0; if (g->st > look && !(held && tip < 12)) label(g, 29, held ? "HOLD ME FLAT" : "NOW PICK ME UP", 1);
         if (held && tip < 12 + (g->st > 8 ? 8 : 0)) g->ready_s += dt; else g->ready_s = fmaxf(0, g->ready_s - dt);
         if (g->st > look && g->ready_s > .7f) go(g, S_COUNT);
         else if (g->grav[2] * g->flat[2] < 0 && g->st > 3) go(g, S_REST);
         break; }
     case S_COUNT: {
-        static const char *const N[3] = {"3", "2", "1"}; const int k = (int)g->st; if (k < 3) { if (g->beats <= k) { g->beats = (uint8_t)(k + 1); play(g, T_ONE); } map_view(g, g->st / 2.4f); if (g->level == DARK) dark(g, GLOW + ((1 - ease((g->st - .6f) / 2)) * 125)); label(g, 21, N[k], 3); } else { play_view(g); go(g, S_ROLL); play(g, T_GO); if (g->told) { note(g, "GO!"); g->note_ms = now + 600; } else { g->told = true; note(g, "B: MENU"); } }
+        static const char *const N[3] = {"3", "2", "1"}; const int k = (int)g->st; if (k < 3) { if (g->beats <= k) { g->beats = (uint8_t)(k + 1); play(g, T_ONE); } map_view(g, g->st / 2.4f); if (DARK_) dark(g, GLOW + ((1 - ease((g->st - .6f) / 2)) * 125)); label(g, 21, N[k], 3); } else { play_view(g); go(g, S_ROLL); play(g, T_GO); if (g->told) { note(g, "GO!"); g->note_ms = now + 600; } else { g->told = true; note(g, "B: MENU"); } }
         break; }
     case S_ROLL: {
-        static ma_wall_t W[24]; int ev = 0; const int steps = (int)clampf(ceilf(dt * 240), 1, 24); const float tx = g->tx, ty = g->ty; g->hit = 0; const float b4 = g->rolled; machines(g, dt); const int nw = close_(g, W, 24); int C = g->pc, R = g->pr, m = nw;
-        for (int i = 0; i < steps && !(ev & (EV_FALL | EV_WIN)); ++i) { const float u = ((float)i + .5f) / (float)steps; g->tx = g->was_tx + ((tx - g->was_tx) * u); g->ty = g->was_ty + ((ty - g->was_ty) * u); ev |= roll_(g, W, m, dt / (float)steps); if (g->pc != C || g->pr != R || i == steps / 2) { m = close_(g, W, 24); C = g->pc; R = g->pr; } }
-        g->tx = tx; g->ty = ty; g->clock += dt; rolling = (int)(g->rolled / 9) != (int)(b4 / 9); if (g->rolled > 9000) g->rolled -= 9000; aim(g, dt, false); play_view(g);
+        static ma_wall_t W[MA_NEAR]; int ev = 0; const int steps = (int)clampf(ceilf(dt * 240), 1, 24); const float tx = g->tx, ty = g->ty; g->hit = 0; const float b4 = g->rolled; machines(g, dt); int m = close_(g, W, MA_NEAR); float wx = g->x, wy = g->y;
+        for (int i = 0; i < steps && !(ev & (EV_FALL | EV_WIN)); ++i) { const float u = ((float)i + .5f) / (float)steps; g->tx = g->was_tx + ((tx - g->was_tx) * u); g->ty = g->was_ty + ((ty - g->was_ty) * u); ev |= roll_(g, W, m, dt / (float)steps); if (fabsf(g->x - wx) + fabsf(g->y - wy) > 6) { m = close_(g, W, MA_NEAR); wx = g->x; wy = g->y; } }
+        g->tx = tx; g->ty = ty; g->clock += dt; progress_(g); rolling = (int)(g->rolled / 9) != (int)(b4 / 9); if (g->rolled > 9000) g->rolled -= 9000; aim(g, dt, false); play_view(g);
         if (ev & EV_HIT && !g->tune) { g->tone = (uint16_t)(KIND[mine(g)].knock + (g->hit * 1.4f)); g->tick = 1; g->flash = clampf(g->hit / 300, 0, .4f); }
-        if (ev & EV_OVER) play(g, T_OVER);
-        if (ev & EV_GIFT) { play(g, g->power == P_SMALL ? T_SMALL : T_FLOAT); note(g, g->power == P_SMALL ? "TINY!" : "FLOATING!"); g->note_ms = now + 700; }
         if (ev & EV_SAVE) { play(g, T_SAVE); g->flash = .8f; }
         if (ev & EV_FALL) { g->lost = g->lost < 250 ? g->lost + 1 : 250; play(g, T_FALL); go(g, S_FALL); }
         else if (ev & EV_WIN) { g->time = (uint32_t)(g->clock * 1000); uint32_t *b = &g->best[g->level]; g->record = !*b || g->time < *b; if (g->record) *b = g->time; if (g->level + 1 < MA_LEVELS && g->reached <= g->level) g->reached = (uint8_t)(g->level + 1); if (g->level == MA_LEVELS - 1) { g->fresh_prize = !g->champ; g->champ = true; if (3 - g->lost > g->sk.kept) g->sk.kept = (uint8_t)(3 - g->lost); }
-            if (!g->lost) { const bool had = g->perfect == ALL_PERFECT; g->perfect |= (uint16_t)(1U << g->level); g->onward = !had && g->perfect == ALL_PERFECT; }
-             g->save_dirty = true; g->at = (uint8_t)(g->cells - 1); g->power = P_NONE; play(g, T_WIN); go(g, S_WIN); }
+            if (!g->lost) { const bool had = g->perfect == ALL_PERFECT; g->perfect |= (uint32_t)(1U << g->level); g->onward = !had && g->perfect == ALL_PERFECT; }
+             g->save_dirty = true; g->prog = g->plen; g->power = P_NONE; play(g, T_WIN); go(g, S_WIN); }
         break; }
     case S_FALL: {
         const float q = clampf(g->st / .45f, 0, 1), k = 1 - expf(-dt * 14); g->x += (g->hx - g->x) * k; g->y += (g->hy - g->y) * k; spin(g, g->vx * dt, g->vy * dt); g->size = 1 - (q * q); g->clock += dt; play_view(g);
         if (g->st > .7f) lost_panel(g);
         if (g->st > 2 && g->lost >= 3) { play(g, T_OUT); g->rest = 0; if (g->outs < 250) g->outs++; g->save_dirty = true; go(g, S_OVER); }
-        else if (g->st > 2) { g->at = g->saved; g->worn = 0; place(g, g->saved); go(g, S_DROP); }
+        else if (g->st > 2) { g->worn = 0; place(g, g->saved); go(g, S_DROP); }
         break; }
     case S_DROP: {                                    /* a new one drops in, and waits until you're nearly level */
         g->size = 1 + ((1 - ease(g->st / .5f)) * .9f); g->clock += dt; machines(g, dt); aim(g, dt * 1.6f, false); play_view(g); if (g->st > .9f) label(g, 8, "HOLD LEVEL", 1);
         if (g->st > .6f && (tip < 7 || g->st > 3.5f)) { g->size = 1; go(g, S_ROLL); } break; }
-    case S_LOOK: map_view(g, 0); if (g->level == DARK) { g->clock += dt; if (g->st > 2) go(g, S_DROP); break; }      /* just a peek, and the clock keeps going */
+    case S_LOOK: map_view(g, 0); if (DARK_) { g->clock += dt; if (g->st > 2) go(g, S_DROP); break; }      /* just a peek, and the clock keeps going */
         if (fmodf(g->st, 3.4f) > 1.4f) label(g, 29, "PRESS A TO GO ON", 1);
         break;
     case S_WIN: {
-        const ma_spot_t e = g->cell[g->cells - 1]; const float k = 1 - expf(-dt * 8); g->x += (e.x - g->x) * k; g->y += (e.y - g->y) * k; spin(g, 4, 1); aim(g, dt, false); play_view(g);
+        const ma_spot_t e = g->end; const float k = 1 - expf(-dt * 8); g->x += (e.x - g->x) * k; g->y += (e.y - g->y) * k; spin(g, 4, 1); aim(g, dt, false); play_view(g);
         for (int i = 0; i < 26; ++i) { const int X = ((i * 53) + (int)(sinf((g->t * 3) + (float)i) * 4)) & 127, Y = (int)((g->st * (float)(38 + (i * 7 % 31))) - (float)(i * 11 % 50)); box(fb, X - 1, Y - 1, 4, 4, true); box(fb, X, Y, 2, 2, false); }
         if (g->st > .4f) label(g, g->y - g->cy > 30 ? 8 : 49, "YOU MADE IT", 1);
         if (g->st > 2.8f) { go(g, S_SCORE); g->rest = 0; }
@@ -507,7 +441,7 @@ void ma_tick(ma_t *g, float dt, uint32_t now)
             spin(g, sinf(g->t * 1.5f) * 4.2f, sinf(g->t) * 2.2f); ball_(fb, g->m, 30, 33 - ((1 - q) * 60), 19.5f, PRIZE); text(fb, 60, 14, "YOU WON", 1, false); text(fb, 60, 25, "LUTZ", 2, false); text(fb, 60, 45, "THE BEST", 1, false); break;
         }
         for (int i = 0; i < 10; ++i) { const float u = clampf(g->st - ((float)i * .16f), 0, 9), h = 57 - fabsf(cosf(u * 4) * 34 * expf(-u * .9f)); if (u > 0) { spin(g, .1f, 0); ball_(fb, g->m, 9 + ((float)i * 12.2f), h, 5.5f, i); } }
-        mid(fb, 64, 4, "ALL FOUND!", 2, false); bool timed = true; for (int i = 0; i < MA_LEVELS; ++i) timed = timed && g->best[i]; if (timed && g->st > 2) { clock_(n, all); (void)strcpy(t, "ALL 15 IN "); (void)strcat(t, n); mid(fb, 64, 26, t, 1, false); }
+        mid(fb, 64, 4, "ALL FOUND!", 2, false); bool timed = true; for (int i = 0; i < MA_LEVELS; ++i) timed = timed && g->best[i]; if (timed && g->st > 2) { clock_(n, all); (void)strcpy(t, "ALL 20 IN "); (void)strcat(t, n); mid(fb, 64, 26, t, 1, false); }
         if (g->st > (g->fresh_prize ? 9 : 25)) prize(g);
         break; }
     }
@@ -516,7 +450,7 @@ void ma_tick(ma_t *g, float dt, uint32_t now)
     lights(g, dt); if (g->unlit) (void)memset(g->leds, 0, sizeof(g->leds)); g->was_tx = g->tx; g->was_ty = g->ty;
     /* the buzzer. Rolling is a soft tick that comes faster as it speeds up */
     if (!g->tick) { g->tone = 0; g->loud = 0; } else { g->loud = 30; g->tick--; }
-    if (rolling && !g->tune && !g->loud) { g->tone = (uint16_t)(KIND[mine(g)].roll * (g->power == P_SMALL ? 2 : 1) + (rnd(g) & 31)); g->loud = 13; }
+    if (rolling && !g->tune && !g->loud) { g->tone = (uint16_t)(KIND[mine(g)].roll + (rnd(g) & 31)); g->loud = 13; }
     if (g->tune) { const uint16_t *q = &g->tune[g->tune_i * 2]; if (!q[1]) g->tune = NULL; else { g->tone = 0; g->loud = 0; if (q[0] > 99) { g->tone = q[0]; g->loud = 32; } if ((g->tune_s += dt) >= (float)q[1] * .01f) { g->tune_s -= (float)q[1] * .01f; g->tune_i++; } } }
     if (g->mute) { g->tone = 0; g->loud = 0; }
 }
