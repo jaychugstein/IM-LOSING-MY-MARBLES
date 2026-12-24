@@ -16,12 +16,12 @@ I'M LOSING MY MARBLES is a tilt game for the [POOM](https://github.com/The-POOM/
   <img src="pictures/playing.gif" alt="Playing The POOM: in at the USB port, past the d-pad and its lights, and through the screen">
 </p>
 
-**Version 2.0** · [How to play](#how-to-play) · [Real marbles](#real-marbles) · [The courses](#the-courses) · [Bonus Roll](#the-bonus-roll) · [How it feels the tilt](#how-it-feels-the-tilt) · [Put it on your POOM](#put-it-on-your-poom)
+**Version 2.0.1** · [How to play](#how-to-play) · [Real marbles](#real-marbles) · [The courses](#the-courses) · [Bonus Roll](#the-bonus-roll) · [How it feels the tilt](#how-it-feels-the-tilt) · [Put it on your POOM](#put-it-on-your-poom)
 
 ## How to play
 
 1. **Pick three marbles.**
-2. **Rest the POOM on a table.** It finds level by itself in a few seconds. There's nothing to press.
+2. **Rest the POOM on a table.** It finds level by itself in a few seconds. There's nothing to press. If it's still waiting, the screen says why, and **A** finds level right where it is.
 3. **Pick it up, hold it flat, and tilt.** Get the marble to the chequered square.
 
 You get three marbles for each level. Diamonds save your spot. Lose all three marbles and you start that level again. Lose none and it's a **PERFECT**.
@@ -30,7 +30,7 @@ You get three marbles for each level. Diamonds save your spot. Lose all three ma
 | --- | --- |
 | **Tilt** | Roll the marble |
 | **A** | Yes, go, next |
-| **B** | The menu: see the map, pick a level, change marbles, sound on or off, lights on or off, how to play, leave |
+| **B** | The menu: see the map, pick a level, change marbles, sound on or off, lights on or off, how to play, leave. From the title screen it also has **NEW GAME**, which erases your times, levels and won marbles after asking first |
 
 That's every control. The menu spells out the rest.
 
@@ -144,9 +144,12 @@ You stand at the end of the lane and watch it run away from you, the way you wou
 
 The POOM has a motion chip (an LSM6DS3TR-C) that measures turning and gravity. The game reads it **208 times a second**.
 
+- **Starting up.** Other apps can leave the motion chip set up their own way, so the game resets it and sets it up from scratch every time it starts. If readings still don't come, it tries again, and as a last resort it reads the chip a different way.
 - **Finding level.** While the POOM rests on the table, it measures which way is down again and again, half a second at a time. If those answers don't agree to within a tenth of a degree, it tries again. The number on the screen is the real measurement, not a decoration.
-- **Feeling a tilt.** The turning sensor catches quick moves, and gravity keeps it honest. It reads up to 500 degrees a second, so even a quick flick of the wrist is felt in full and the marble doesn't lag behind your hand. If your hand jolts, the game trusts gravity less for that moment. It also learns the turning sensor's small errors while you play.
+- **Feeling a tilt.** The turning sensor catches quick moves, and gravity keeps it honest. While you roll it reads up to 500 degrees a second, so even a quick flick of the wrist is felt in full and the marble doesn't lag behind your hand. While it finds level it uses its finest setting, up to 125. If your hand jolts, the game trusts gravity less for that moment. It also learns the turning sensor's small errors while you play.
 - **Rolling.** The marble moves in tiny steps, about 240 a second, so it behaves the same however busy the screen is. What you see is exactly what it hits: the walls and holes are drawn where they really are.
+
+- **WHAT I FEEL.** Press **UP** while it's finding level to see the numbers it reads: which way is down, how much it turns and moves, and how many readings arrive each second.
 
 It doesn't use Wi-Fi or Bluetooth, and nothing leaves your POOM.
 
@@ -170,7 +173,7 @@ To play again later: **THE GAMER**, then **GAME SLOT**, then **PLAY CURRENT GAME
 
 You need a Mac with the [POOM firmware](https://github.com/The-POOM/the_poom) in `~/esp/the_poom`, and ESP-IDF, the way the POOM's own instructions set it up. It was built with firmware 1.0.19.
 
-1. Download the `Marbles` zip, `marbles-build.sh` and `marbles-flash.sh` from [Releases](../../releases) into Downloads.
+1. Download `Marbles-v2.0.1.zip`, `marbles-build.sh` and `marbles-flash.sh` from [Releases](../../releases) into Downloads.
 2. Open Terminal, paste this, and wait for **BUILD OK**:
 
    ```

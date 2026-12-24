@@ -34,6 +34,7 @@ typedef struct {
     float ga[3], gs[3], aa[3], as[3], eg, ea;
     float grav[3], flat[3], bias[3], sum[6]; uint32_t sum_n; bool adding; float part[3], lo[2], hi[2], took, rate, one, fix[2], sure; uint8_t part_n, parts, tries;
     float ang[2], off[2], tilt, shake, still_s, ready_s, turn_s, rest; float tx, ty;      /* tx, ty: degrees tipped right and down */
+    float egf, eaf, force_s; bool lie, force; uint8_t why; uint16_t hush_n, wild_n; uint32_t skip_n, reads; float gl, al, reads_s, reads_t; bool peek, lifted, direct; uint8_t chip_tries;      /* direct, tries: how the game is reading the motion chip, for the WHAT I FEEL page. peek: the page that shows what the motion chip feels */      /* egf, eaf: the quietest the chip has been lately. why: 1 tipped, 2 shaky. force: A pressed to find level where it is */
     /* the board */
     uint8_t level, safes, saved_n, gates, doors, holes, ways; int16_t bw, bh; uint8_t *map;      /* map: what every dot of the board is, two bits each. Built once per level */
     ma_spot_t safe[10], way[96], start, end; float wlen[96]; ma_hole_t hole[MA_HOLES]; ma_gate_t gate[16]; ma_door_t door[12]; int16_t roof[10][4]; uint8_t roofs;
@@ -46,6 +47,7 @@ typedef struct {
 } ma_t;
 void ma_init(ma_t *g, uint32_t seed, uint32_t now_ms);
 void ma_motion(ma_t *g, const float acc_mg[3], const float gyro_dps[3]);
+bool ma_fast_turn(const ma_t *g);      /* true while rolling: the turning sensor then reads up to 500 degrees a second. Finding level reads up to 125, like 1.1 */
 void ma_press(ma_t *g, uint8_t button, uint32_t now_ms);
 void ma_tick(ma_t *g, float dt, uint32_t now_ms);
 #endif

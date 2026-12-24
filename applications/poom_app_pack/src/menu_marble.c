@@ -69,6 +69,9 @@ static bool s_shown_ok;
 static i2c_master_dev_handle_t s_imu, s_screen;
 static ws2812_strip_t s_strip;
 static bool s_strip_ok, s_rainbow_was;
+static bool s_fast;                  /* turning sensor at 500 degrees a second (rolling) or 125 (finding level, as in 1.1) */
+static int s_settle;                 /* readings to skip just after the range changes */
+static bool s_direct;                /* the chip's store never filled, so its latest reading is read directly */
 static uint8_t s_led_last[MA_LEDS][3];
 
 /* ------------------------------------------------------------------ the wire */
@@ -159,21 +162,107 @@ static bool wire_fast_(void)
 
 /* ------------------------------------------------------------------ the motion chip */
 
+/* Sets the chip up from nothing, every register the game relies on, then reads them back. Other apps can leave the chip in all sorts
+   of states (their own store settings, tap detection, even the hidden bank of extra registers, which hides the normal ones), so
+   nothing is taken for granted */
+static int s_tries;                  /* how many times the chip has been set up since the game started */
 static bool imu_start_(void)
 {
-    return imu_write_(0x0AU, 0x00U) &&      /* empty the store */
-           imu_write_(0x12U, 0x44U) &&      /* whole readings only, and let long reads run on */
-           imu_write_(0x10U, 0x50U) &&      /* movement: 208 a second, up to 2 g */
-           imu_write_(0x17U, 0x00U) &&
-           imu_write_(0x11U, 0x54U) &&      /* turning: 208 a second, up to 500 degrees a second. At 125 a quick flick of the wrist ran off the scale and the tilt lagged behind */
-           imu_write_(0x16U, 0x00U) &&
-           imu_write_(0x08U, 0x09U) &&      /* store every reading of both */
-           imu_write_(0x0AU, 0x2EU);        /* keep storing at 208, dropping the oldest if it fills */
+    uint8_t v = 0U;
+    ++s_tries;
+    bool ok = imu_write_(0x01U, 0x00U);              /* back to the normal registers, in case another app left the extra bank open */
+    ok = ok && imu_write_(0x12U, 0x01U);             /* reset everything to how it left the factory */
+    for (int i = 0; ok && (i < 25); ++i)
+    {
+        vTaskDelay(pdMS_TO_TICKS(2));
+        ok = imu_read_(0x12U, &v, 1U);
+        if (ok && ((v & 0x01U) == 0U))
+        {
+            break;
+        }
+    }
+    ok = ok && imu_read_(IMU_WHO_AM_I, &v, 1U) && (v == IMU_ID);
+    static const uint8_t SET[][2] = {
+        {0x0AU, 0x00U},      /* the store off while it's set up */
+        {0x06U, 0x00U}, {0x07U, 0x00U}, {0x09U, 0x00U},      /* no store threshold, no step counter or timer in it */
+        {0x0DU, 0x00U}, {0x0EU, 0x00U}, {0x58U, 0x00U}, {0x5EU, 0x00U}, {0x5FU, 0x00U},      /* no taps or alarms */
+        {0x13U, 0x00U}, {0x14U, 0x00U}, {0x15U, 0x00U}, {0x16U, 0x00U}, {0x17U, 0x00U},      /* no sleep, no extra filters */
+        {0x10U, 0x50U},      /* movement: 208 a second, up to 2 g */
+        {0x12U, 0x44U},      /* whole readings only, and let long reads run on */
+        {0x08U, 0x09U},      /* store every reading of both */
+        {0x0AU, 0x2EU},      /* keep storing at 208, dropping the oldest if it fills */
+    };
+    for (size_t i = 0; ok && (i < (sizeof(SET) / sizeof(SET[0]))); ++i)
+    {
+        ok = imu_write_(SET[i][0], SET[i][1]);
+    }
+    ok = ok && imu_write_(0x11U, s_fast ? 0x54U : 0x52U);      /* turning: 208 a second. 500 degrees a second while rolling (at 125 a quick flick ran off the scale and the tilt lagged), 125 everywhere else, its finest setting, as in 1.1 */
+    uint8_t c1 = 0U, c2 = 0U, f3 = 0U, f5 = 0U;
+    ok = ok && imu_read_(0x10U, &c1, 1U) && imu_read_(0x11U, &c2, 1U) && imu_read_(0x08U, &f3, 1U) && imu_read_(0x0AU, &f5, 1U);
+    ok = ok && (c1 == 0x50U) && (c2 == (s_fast ? 0x54U : 0x52U)) && (f3 == 0x09U) && (f5 == 0x2EU);
+    s_settle = 24;                   /* the turning sensor takes a moment to wake */
+    ESP_LOGW(MAX_TAG, "motion chip set up %s (try %d)", ok ? "ok" : "FAILED", s_tries);
+    return ok;
+}
+
+/* true if the chip answers to its name, even when setting it up didn't check out: the readings themselves then decide */
+static bool imu_here_(void)
+{
+    uint8_t v = 0U;
+    return imu_read_(IMU_WHO_AM_I, &v, 1U) && (v == IMU_ID);
+}
+
+/* the last resort: if the store never fills, read the chip's latest reading directly each frame, and count it for the time since */
+static bool imu_direct_(ma_t *g)
+{
+    static int64_t last;
+    static int16_t r[6];
+    uint8_t st = 0U;
+    if (!imu_read_(0x1EU, &st, 1U))
+    {
+        return false;
+    }
+    const int64_t now = esp_timer_get_time();
+    if ((st & 0x03U) != 0x03U)
+    {
+        return true;                 /* nothing new yet */
+    }
+    if (!imu_read_(0x22U, (uint8_t *)r, sizeof(r)))
+    {
+        return false;
+    }
+    int n = (last == 0) ? 1 : (int)((((now - last) * 208LL) + 500000LL) / 1000000LL);
+    n = (n < 1) ? 1 : ((n > 40) ? 40 : n);
+    last = now;
+    const float k = s_fast ? 0.0175f : 0.004375f;
+    const float d[3] = {(float)r[0] * k, (float)r[1] * k, (float)r[2] * k};
+    const float a[3] = {(float)r[3] * 0.061f, (float)r[4] * 0.061f, (float)r[5] * 0.061f};
+    for (int i = 0; i < n; ++i)
+    {
+        ma_motion(g, a, d);
+    }
+    return true;
+}
+
+/* changes the turning range, and empties the store so old readings at the other range aren't misread */
+static bool imu_range_(bool fast)
+{
+    const bool was = s_fast;
+    s_fast = fast;
+    if (imu_write_(0x0AU, 0x00U) && imu_write_(0x11U, fast ? 0x54U : 0x52U) && imu_write_(0x0AU, 0x2EU))
+    {
+        s_settle = 12;
+        return true;
+    }
+    s_fast = was;
+    return false;
 }
 
 /* collects everything stored since last time, so no wobble is missed. False if the chip didn't answer */
+static int s_got;                    /* readings collected last time */
 static bool imu_collect_(ma_t *g)
 {
+    s_got = 0;
     static int16_t r[IMU_BURST][6];
     uint8_t st[4];
     if (!imu_read_(IMU_FIFO_STATUS1, st, sizeof(st)))
@@ -202,9 +291,16 @@ static bool imu_collect_(ma_t *g)
         left -= n;
         for (int i = 0; i < n; ++i)
         {
-            const float d[3] = {(float)r[i][0] * 0.0175f, (float)r[i][1] * 0.0175f, (float)r[i][2] * 0.0175f};      /* 17.5 thousandths of a degree a second per step, at 500 */
+            if (s_settle > 0)
+            {
+                --s_settle;              /* the chip needs a moment after a range change */
+                continue;
+            }
+            const float k = s_fast ? 0.0175f : 0.004375f;      /* thousandths of a degree a second per step: 17.5 at 500, 4.375 at 125 */
+            const float d[3] = {(float)r[i][0] * k, (float)r[i][1] * k, (float)r[i][2] * k};
             const float a[3] = {(float)r[i][3] * 0.061f, (float)r[i][4] * 0.061f, (float)r[i][5] * 0.061f};
             ma_motion(g, a, d);
+            ++s_got;
         }
     }
     return true;
@@ -468,9 +564,15 @@ static void task_(void *arg)
     ma_t *const g = s_g;
     (void)arg;
     leds_begin_();
+    s_fast = false;                                    /* finding level comes first */
+    s_settle = 0;
+    s_direct = false;
+    s_tries = 0;
+    (void)imu_write_(0x01U, 0x00U);                    /* the normal registers, before anything asks who the chip is */
     const bool found = poom_imu_stream_try_init();     /* wakes the chip, and puts it on the firmware's list */
     const bool fast = wire_fast_();
-    bool chip = found && imu_start_();
+    bool chip = imu_start_() || imu_here_();           /* set up from nothing, whether or not the firmware found it */
+    (void)found;
     load_(g);
     ma_init(g, esp_random(), (uint32_t)(esp_timer_get_time() / 1000LL));
     buzzer_init(PIN_NUM_BUZZER);
@@ -482,14 +584,33 @@ static void task_(void *arg)
     int64_t last = next - MAX_FRAME_US;
     int64_t retry = 0;
     uint8_t misses = 0U;
+    int64_t quiet_since = next;
+    int restarts = 0;
     while (!g->quit)
     {
         const int64_t t = esp_timer_get_time();
         if (chip)
         {
-            if (imu_collect_(g))
+            if (s_direct ? imu_direct_(g) : imu_collect_(g))
             {
                 misses = 0U;
+                if (s_direct || (s_got > 0))
+                {
+                    quiet_since = t;
+                }
+                else if ((t - quiet_since) > 600000LL)      /* the chip answers, but nothing comes out of its store */
+                {
+                    quiet_since = t;
+                    if (++restarts > 3)
+                    {
+                        s_direct = true;     /* read it directly instead */
+                        ESP_LOGW(MAX_TAG, "the store stays empty: reading the motion chip directly");
+                    }
+                    else
+                    {
+                        (void)imu_start_();
+                    }
+                }
             }
             else if (++misses > 10U)
             {
@@ -501,7 +622,7 @@ static void task_(void *arg)
         else if (t > retry)
         {
             retry = t + 3000000LL;
-            chip = imu_start_();
+            chip = imu_start_() || imu_here_();
             g->no_chip = !chip;
             misses = 0U;
         }
@@ -521,8 +642,14 @@ static void task_(void *arg)
             }
             ma_press(g, b, (uint32_t)(esp_timer_get_time() / 1000LL));
         }
+        g->direct = s_direct;
+        g->chip_tries = (uint8_t)((s_tries > 99) ? 99 : s_tries);
         const int64_t at = esp_timer_get_time();
         ma_tick(g, (float)(at - last) * 1e-6f, (uint32_t)(at / 1000LL));
+        if (chip && (ma_fast_turn(g) != s_fast))
+        {
+            (void)imu_range_(ma_fast_turn(g));      /* tries again next frame if the chip didn't answer */
+        }
         last = at;
         buzz_(g->tone, g->loud);
         leds_push_(g);

@@ -153,8 +153,20 @@ static void label(ma_t *g, int y, const char *s, int k) { const int w = text_w(s
 /* Finding level. Your marble goes round a funnel, faster and faster, and drops down the middle when it's done. Lift it and the marble climbs back out */
 #define FUN_X 94.5f
 #define FUN_Y 31.5f
+static void peek_screen(ma_t *g)      /* the numbers behind finding level, so a photo shows what the chip feels */
+{
+    uint8_t *fb = g->fb; char t[40]; (void)memset(fb, 0xFF, sizeof(g->fb)); mid(fb, 64, 3, g->direct ? "WHAT I FEEL. DIRECT" : "WHAT I FEEL", 1, false);
+    (void)snprintf(t, sizeof(t), "X%d Y%d Z%d", (int)g->grav[0], (int)g->grav[1], (int)g->grav[2]); mid(fb, 64, 14, t, 1, false);
+    const float tu = sqrtf(g->eg), mo = sqrtf(g->ea), gl = sqrtf(g->gl), al = sqrtf(g->al);
+    (void)snprintf(t, sizeof(t), "TURN %d.%02d OK %d.%02d", (int)tu, (int)(tu * 100) % 100, (int)gl, (int)(gl * 100) % 100); mid(fb, 64, 24, t, 1, false);
+    (void)snprintf(t, sizeof(t), "MOVE %d.%d OK %d.%d", (int)mo, (int)(mo * 10) % 10, (int)al, (int)(al * 10) % 10); mid(fb, 64, 34, t, 1, false);
+    (void)snprintf(t, sizeof(t), "%d READS A SECOND", (int)(g->reads_s + .5f)); mid(fb, 64, 44, t, 1, false);
+    if (g->reads_s < 1) { (void)snprintf(t, sizeof(t), "NO READINGS. TRY %d", (int)g->chip_tries); mid(fb, 64, 54, t, 1, false); return; }
+    mid(fb, 64, 54, g->reads_s < 1 ? "NO READINGS" : (g->lie ? "LYING STILL" : (g->why == 1 ? "TOO TIPPED" : "TOO SHAKY")), 1, false);
+}
 static void rest_screen(ma_t *g, float dt)
 {
+    if (g->peek) { peek_screen(g); return; }
     uint8_t *fb = g->fb; const float f = clampf(g->rest / REST_FOR, 0, 1); const bool done = f >= 1; static const float RING[4] = {30, 23.5f, 17.5f, 12};
     (void)memset(fb, 0xFF, sizeof(g->fb)); for (int i = 0; i < 4; ++i) { oval(fb, FUN_X, FUN_Y, RING[i], RING[i], false); oval(fb, FUN_X, FUN_Y, RING[i] - (i ? 1 : 2), RING[i] - (i ? 1 : 2), true); }
     oval(fb, FUN_X, FUN_Y, 7.5f, 7.5f, false);
@@ -167,7 +179,15 @@ static void rest_screen(ma_t *g, float dt)
         /* the number is real: how far the last few readings are from the average so far */
         const float n = g->sum_n ? (float)g->sum_n : 1, ax = (g->aa[0] - (g->sum[0] / n)) * .0573f, ay = (g->aa[1] - (g->sum[1] / n)) * .0573f, now = fminf(sqrtf((ax * ax) + (ay * ay)), 9.99f); g->seen += (now - g->seen) * (1 - expf(-dt * 5));
         mid(fb, 32, 13, "FINDING", 1, false); mid(fb, 32, 24, "LEVEL", 1, false); (void)sprintf(g->tmp, "%d.%02d^", (int)g->seen, (int)(g->seen * 100) % 100); mid(fb, 32, 40, g->tmp, 1, false); }
-    else { mid(fb, 32, 16, "REST ME", 1, false); mid(fb, 32, 27, "ON A", 1, false); mid(fb, 32, 38, "TABLE", 1, false); }
+    else if (g->force && g->force_s > 3 && g->reads_s < 1) { mid(fb, 32, 21, "NO", 1, false); mid(fb, 32, 32, "READINGS", 1, false); }
+    else if (g->force) { mid(fb, 32, 21, "HOLD", 1, false); mid(fb, 32, 32, "STILL", 1, false); }
+    else {      /* not lying still yet. After a while it says why, and offers A */
+        const int help = g->st > 6 ? (int)(fmodf(g->st - 6, 9) / 3) : 0;
+        if (help == 2) { mid(fb, 32, 13, "UP SHOWS", 1, false); mid(fb, 32, 24, "WHAT I", 1, false); mid(fb, 32, 35, "FEEL", 1, false); }
+        else if (help == 1) { mid(fb, 32, 13, "OR PRESS A", 1, false); mid(fb, 32, 24, "TO FIND", 1, false); mid(fb, 32, 35, "LEVEL HERE", 1, false); }
+        else { mid(fb, 32, 13, "REST ME", 1, false); mid(fb, 32, 24, "ON A", 1, false); mid(fb, 32, 35, "TABLE", 1, false); }
+        if (g->st > 3 && g->primed && g->why) mid(fb, 32, 50, g->why == 1 ? "TOO TIPPED" : "TOO SHAKY", 1, false);
+    }
 }
 static void medal(uint8_t *fb, int x, int y) { static const float F[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; ball_(fb, F, (float)x, (float)y, 5.5f, 0); }
 static void arrow_(uint8_t *fb, int x, int y, int way, bool on) { for (int i = 0; i < 4; ++i) box(fb, x + (way * i), y - 3 + i, 1, 7 - (i * 2), on); }
@@ -238,21 +258,32 @@ static void help_screen(ma_t *g)
     else for (int i = 0; i < 4; ++i) mid(fb, 64, 15 + (i * 12), R[i], 1, false);
 }
 /* B opens this from anywhere. Everything you can do is written down, so there's nothing to remember */
-enum { M_GO = 0, M_MAP, M_LEVELS, M_MARBLES, M_SOUND, M_LIGHTS, M_HELP, M_OUT };
+enum { M_GO = 0, M_MAP, M_LEVELS, M_MARBLES, M_SOUND, M_LIGHTS, M_HELP, M_WIPE, M_OUT };
 static int rows_(const ma_t *g, uint8_t *m)
 {
     int n = 0; const uint8_t f = g->from; m[n++] = M_GO; if (f == S_ROLL) m[n++] = M_MAP; if (f != S_LEVELS && (has_bag(g) || g->had[0] < KINDS)) m[n++] = M_LEVELS; if (f != S_PICK) m[n++] = M_MARBLES;
-    m[n++] = M_SOUND; m[n++] = M_LIGHTS; m[n++] = M_HELP; m[n++] = M_OUT; return n;
+    m[n++] = M_SOUND; m[n++] = M_LIGHTS; m[n++] = M_HELP; if (f == S_TITLE) m[n++] = M_WIPE; m[n++] = M_OUT; return n;
 }
 /* is there a run going that you'd lose by leaving? */
 static bool busy_(const ma_t *g) { const uint8_t f = g->from; return f == S_ROLL || f == S_FALL || f == S_DROP || f == S_LOOK || (f == S_SKEE && g->sk.part != K_OVER); }
-static void menu_open(ma_t *g) { g->ask = 0; g->from = g->scene; g->from_st = g->st; g->from_ready = g->ready_s; g->from_beats = g->beats; g->row = 0; g->slide = 0; g->adding = false; g->rest = g->still_s = 0; go(g, S_MENU); }
+/* a new game: every time, level and won marble goes. Sound, lights and which way is up stay, and so does level, since that's the table, not the game */
+static void wipe(ma_t *g)
+{
+    (void)memset(g->best, 0, sizeof(g->best)); g->reached = 0; g->perfect = 0; g->outs = 0; g->clam = g->champ = false; g->sk.best = 0; g->sk.kept = 0; g->sk.total = 0;
+    (void)memset(g->bag, 0xFF, 3); (void)memset(g->had, 0xFF, 3); g->ask = 0; g->row = 0; g->slide = 0; g->lost = g->picked = 0; g->choose = false; g->save_dirty = true;
+    fresh(g, 0); g->laid = false; go(g, S_TITLE); play(g, T_PICK);
+}
+static void menu_open(ma_t *g) { g->ask = 0; g->from = g->scene; g->from_st = g->st; g->from_ready = g->ready_s; g->from_beats = g->beats; g->row = 0; g->slide = 0; g->adding = false; g->force = false; g->rest = g->still_s = 0; go(g, S_MENU); }
 static void menu_shut(ma_t *g)                       /* right back to where you were. A rolling marble waits for you to hold it level first */
 {
     g->slide = 0; if (g->from == S_ROLL) { go(g, S_DROP); return; } go(g, g->from); g->st = g->from_st; g->ready_s = g->from_ready; g->beats = g->from_beats;
 }
 static void menu_screen(ma_t *g, float dt)
 {
+    if (g->ask == M_WIPE + 1) {                       /* a new game: it checks first, because there's no getting it back */
+        (void)memset(g->fb, 0xFF, sizeof(g->fb)); mid(g->fb, 64, 6, "START A NEW GAME?", 1, false); mid(g->fb, 64, 19, "ERASES TIMES, LEVELS", 1, false); mid(g->fb, 64, 29, "AND MARBLES YOU WON", 1, false);
+        box(g->fb, 0, 43, MA_W, 13, false); mid(g->fb, 64, 46, "A: YES     B: NO", 1, true); return;
+    }
     if (g->ask) {                                     /* leaving throws this run away, so it checks first */
         const bool sk = g->from == S_SKEE; (void)memset(g->fb, 0xFF, sizeof(g->fb)); mid(g->fb, 64, 9, sk ? "LEAVE BONUS ROLL?" : g->ask == M_MARBLES + 1 ? "START LEVEL OVER?" : "LEAVE THIS LEVEL?", 1, false);
         mid(g->fb, 64, 25, sk ? "THIS SCORE WON'T COUNT" : "YOU'LL LOSE YOUR SPOT", 1, false); box(g->fb, 0, 43, MA_W, 13, false); mid(g->fb, 64, 46, "A: YES     B: NO", 1, true); return;
@@ -263,7 +294,7 @@ static void menu_screen(ma_t *g, float dt)
     if (n > 7 && up < 4) for (int i = 0; i < 4; ++i) for (int j = -3 + i; j <= 3 - i; ++j) px(fb, 14 + j, 57 + i, false);      /* there's more below */
     ball_(fb, g->m, 14, clampf((float)top + 4 - by + (g->slide * 9), 7, 56), 5.5f, g->bag[0] < KINDS ? g->bag[0] : 0);
     for (int i = 0; i < n; ++i) {
-        const char *t = m[i] == M_GO ? (g->from == S_TITLE ? "PLAY" : "KEEP GOING") : m[i] == M_MAP ? "SEE THE MAP" : m[i] == M_LEVELS ? "LEVELS" : m[i] == M_MARBLES ? "CHANGE MARBLES" : m[i] == M_SOUND ? (g->mute ? "SOUND: OFF" : "SOUND: ON") : m[i] == M_LIGHTS ? (g->unlit ? "LIGHTS: OFF" : "LIGHTS: ON") : m[i] == M_HELP ? "HOW TO PLAY" : (g->from == S_TITLE ? "POOM MENU" : "TITLE SCREEN");
+        const char *t = m[i] == M_GO ? (g->from == S_TITLE ? "PLAY" : "KEEP GOING") : m[i] == M_MAP ? "SEE THE MAP" : m[i] == M_LEVELS ? "LEVELS" : m[i] == M_MARBLES ? "CHANGE MARBLES" : m[i] == M_SOUND ? (g->mute ? "SOUND: OFF" : "SOUND: ON") : m[i] == M_LIGHTS ? (g->unlit ? "LIGHTS: OFF" : "LIGHTS: ON") : m[i] == M_HELP ? "HOW TO PLAY" : (m[i] == M_WIPE ? "NEW GAME" : (g->from == S_TITLE ? "POOM MENU" : "TITLE SCREEN"));
         const int y = top + (i * 9) - up; if (i == g->row) box(fb, 25, y, 99, 9, false); text(fb, 29, y + 1, t, 1, i == g->row);
     }
 }
@@ -277,6 +308,8 @@ static void lost_panel(ma_t *g)                      /* which one's gone, and wh
 {
     uint8_t *fb = g->fb; char t[24]; (void)snprintf(t, sizeof(t), "%s LOST", KIND[g->bag[g->lost - 1] % KINDS].name); const int w = text_w(t, 1) + 10; box(fb, 64 - (w / 2) - 1, 14, w + 2, 37, false); box(fb, 64 - (w / 2), 15, w, 35, true); mid(fb, 64, 19, t, 1, false); slots(g, 64, 38, 3, g->lost);
 }
+static bool rolling_scene_(uint8_t s) { return s == S_COUNT || s == S_ROLL || s == S_FALL || s == S_DROP || s == S_LOOK || s == S_WIN || s == S_SKEE; }
+bool ma_fast_turn(const ma_t *g) { return rolling_scene_(g->scene) || (g->scene == S_MENU && rolling_scene_(g->from)); }
 void ma_init(ma_t *g, uint32_t seed, uint32_t now)
 {
     uint32_t best[MA_LEVELS]; (void)memcpy(best, g->best, sizeof(best)); uint8_t bag[3]; (void)memcpy(bag, g->bag, 3); const uint8_t up = g->up, far = g->reached; const bool clam = g->clam; const uint8_t kept = g->sk.kept; const uint16_t sb = g->sk.best; const uint32_t perf = g->perfect; const uint8_t outs = g->outs; const bool m = g->mute, unlit = g->unlit, champ = g->champ; uint8_t *const map = g->map; (void)memset(g, 0, sizeof(*g)); g->map = map; (void)memset(g->had, 0xFF, 3); (void)memcpy(g->best, best, sizeof(best)); g->reached = far < MA_LEVELS ? far : 0; g->champ = champ; g->sk.best = sb; g->sk.kept = kept > 3 ? 3 : kept; g->clam = clam; g->perfect = perf & ALL_PERFECT; g->outs = outs; (void)memcpy(g->bag, bag, 3); if (!has_bag(g)) empty(g); g->up = up; g->mute = m; g->unlit = unlit; g->rnd = seed | 1U; g->now = now; g->m[0] = g->m[4] = g->m[8] = 1; g->r = BALL; spin(g, 3, 2); fresh(g, g->reached); go(g, S_TITLE);
@@ -304,6 +337,8 @@ void ma_press(ma_t *g, uint8_t b, uint32_t now)
         if (what == M_SOUND) { g->mute = !g->mute; g->save_dirty = true; play(g, T_PICK); return; } if (what == M_LIGHTS) { g->unlit = !g->unlit; g->save_dirty = true; play(g, T_PICK); return; } if (what == M_HELP) { g->page = 0; go(g, S_HELP); play(g, T_LOOK); return; }
         if (what == M_MAP) { g->slide = 0; go(g, S_LOOK); play(g, T_LOOK); return; }
         if (what == M_OUT && g->from == S_TITLE) { g->quit = true; return; }
+        if (what == M_WIPE && !g->ask) { g->ask = M_WIPE + 1; play(g, T_LOOK); return; }
+        if (what == M_WIPE) { wipe(g); return; }
         if (busy_(g) && !g->ask) { g->ask = (uint8_t)(what + 1); play(g, T_LOOK); return; }
         g->ask = 0; g->slide = 0; if (!has_bag(g)) (void)memcpy(g->bag, g->had, 3); if (g->level >= MA_LEVELS) g->level = MA_LEVELS - 1; g->lost = g->picked = 0; play(g, T_LOOK);
         if (what == M_LEVELS) browse(g, g->level); else if (what == M_MARBLES) { if (g->from == S_LEVELS) g->choose = true; to_pick(g, 0); } else { g->laid = false; go(g, S_TITLE); }
@@ -324,7 +359,9 @@ void ma_press(ma_t *g, uint8_t b, uint32_t now)
     }
     if (g->scene == S_TITLE && b != MA_A) return;
     if (g->scene == S_TITLE) { go(g, has_bag(g) ? S_BAG : S_PICK); return; }
-    if ((g->scene == S_BAG && b == MA_A) || (g->scene == S_REST && b == MA_A && g->rest < REST_FOR)) { g->picked = 0; empty(g); g->rest = 0; go(g, S_PICK); return; }
+    if (g->scene == S_REST && (b == MA_UP || b == MA_DOWN)) { g->peek = !g->peek; play(g, T_LOOK); return; }      /* what the motion chip feels, as numbers */
+    if (g->scene == S_REST && b == MA_A && g->rest < REST_FOR) { if (!g->force) { g->force = true; g->force_s = 0; g->adding = false; g->rest = 0; play(g, T_PICK); } return; }      /* find level right where it is */
+    if (g->scene == S_BAG && b == MA_A) { g->picked = 0; empty(g); g->rest = 0; go(g, S_PICK); return; }
     if (g->scene == S_OVER) { if (g->st > 1.5f) lost_next(g); return; }
     if (g->scene == S_MAP && (b == MA_LEFT || b == MA_RIGHT)) { const int n = (int)g->level + (b == MA_RIGHT ? 1 : -1); browse(g, n >= 0 && n <= last_(g) ? n : (int)g->level); play(g, T_LOOK); return; }
     if (g->scene == S_LEVELS) {
@@ -348,6 +385,7 @@ void ma_press(ma_t *g, uint8_t b, uint32_t now)
 void ma_tick(ma_t *g, float dt, uint32_t now)
 {
     uint8_t *fb = g->fb; char t[40], n[16]; dt = clampf(dt, 0, .1f); g->now = now; g->t += dt; if (g->t > 3600) { g->t -= 3600; g->since -= 3600; } g->st += dt; g->flash = fmaxf(0, g->flash - (dt * 5)); g->save_s = fmaxf(0, g->save_s - dt); (void)memset(fb, 0, sizeof(g->fb));
+    if ((g->reads_t += dt) >= 1) { g->reads_s = (float)g->reads / g->reads_t; g->reads = 0; g->reads_t = 0; }
     if (lying(g)) g->still_s += dt; else g->still_s = 0;
     for (int i = 0; i < 2; ++i) if (((g->scene <= S_REST && g->scene != S_TITLE) || seated(g)) && fabsf(g->grav[i]) > 550 && fabsf(g->grav[i]) > 1.6f * fabsf(g->grav[1 - i]) && g->shake < 4) { const uint8_t u = (uint8_t)((i * 2) + (g->grav[i] < 0)); if (u != g->up && (g->turn_s += dt) > .8f) { g->up = u; g->turn_s = 0; g->save_dirty = true; } }
     tilt_(g); if (g->scene <= S_REST || (g->scene >= S_LOOK && g->scene != S_SKEE)) g->tx = g->ty = 0;
@@ -356,10 +394,12 @@ void ma_tick(ma_t *g, float dt, uint32_t now)
     if (g->no_chip) { mid(fb, 64, 20, "I CAN'T FEEL THE TILT", 1, true); mid(fb, 64, 34, "MOTION CHIP ERROR", 1, true); lights(g, dt); g->tone = 0; g->loud = 0; return; }
     /* finding level: just lie still. A knock drains it, and it starts again */
     if (((g->scene <= S_REST && g->scene != S_PICK) || seated(g)) && g->rest < REST_FOR) {
-        if (g->still_s > (seated(g) ? 1.2f : .25f) && !(seated(g) && g->st < 4)) { if (!g->adding) { measure(g); g->rest = 0; } else g->took += dt; g->rest += dt; if (g->scene == S_BAG && g->st > 1.8f) go(g, S_REST); if (seated(g)) { if (g->scene == S_SCORE) g->level = g->reached; else if (g->scene == S_DONE) g->choose = true; go(g, S_REST); } }
+        if (g->force && g->scene != S_REST) g->force = false;
+        if (g->force) g->force_s += dt;
+        if (g->force ? g->force_s > .5f : (g->still_s > (seated(g) ? 1.2f : .25f) && !(seated(g) && g->st < 4))) {      /* forced: half a second for the press to settle, then it measures where it is */ if (!g->adding) { measure(g); g->rest = 0; } else g->took += dt; g->rest += dt; if (g->scene == S_BAG && g->st > 1.8f) go(g, S_REST); if (seated(g)) { if (g->scene == S_SCORE) g->level = g->reached; else if (g->scene == S_DONE) g->choose = true; go(g, S_REST); } }
         else { g->adding = false; g->rest = fmaxf(0, g->rest - (dt * 3)); }
         if (g->rest >= REST_FOR) {                    /* half a second at a time, over and over, until the answers agree to a tenth of a degree */
-            if (g->parts >= 6 && (doubt(g) < .1f || (g->took > 8 && doubt(g) < .4f))) { settle_level(g); if (g->scene == S_REST) { play(g, T_FLAT); g->st = 0; } }
+            if ((g->force && g->parts >= 6) || (g->parts >= 6 && (doubt(g) < .1f || (g->took > 8 && doubt(g) < .4f)))) { settle_level(g); if (g->scene == S_REST) { play(g, T_FLAT); g->st = 0; } }
             else if (g->took > 8 && g->tries++ < 1) { g->adding = false; g->rest = 0; }
             else if (g->took > 8) { g->tries = 0; settle_level(g); if (g->scene == S_REST) { play(g, T_FLAT); g->st = 0; } }      /* a table that won't keep still. Near enough */
             else g->rest = REST_FOR - .01f;
@@ -372,10 +412,11 @@ void ma_tick(ma_t *g, float dt, uint32_t now)
         break;
     case S_PICK: pick_screen(g, dt); if (g->picked >= 3 && g->st > 1.1f) { g->rest = 0; g->adding = false; g->still_s = 0; go(g, S_REST); }
         break;
-    case S_REST: rest_screen(g, dt); if (g->rest >= REST_FOR && g->st > 1.5f) { g->rest = 0; if (g->choose) { g->choose = false; browse(g, g->level); } else fresh(g, g->level); } break;
+    case S_REST: rest_screen(g, dt); if (g->rest >= REST_FOR && g->st > 1.5f) { g->rest = 0; g->peek = false; if (g->choose) { g->choose = false; browse(g, g->level); } else fresh(g, g->level); } break;
     case S_MAP: {                                     /* the whole board, until you pick it up and hold it level */
         map_view(g, 0); (void)snprintf(t, sizeof(t), "%d. %s", g->level + 1, LEVEL[g->level].name); const float look = DARK_ ? 8 : 3.6f; if (g->st < 2.3f) map_card(g, t); else if (DARK_ && g->st < 3.8f) label(g, 29, "REMEMBER THE WAY", 1);
-        const bool held = g->shake > .24f && g->still_s <= 0; if (g->st > look && !(held && tip < 12)) label(g, 29, held ? "HOLD ME FLAT" : "NOW PICK ME UP", 1);
+        if (g->st < .05f) { g->lifted = false; } else if (g->shake > 1.5f) { g->lifted = true; }      /* once it's been picked up, a very steady hand still counts as holding it */
+        const bool held = (g->shake > .24f && g->still_s <= 0) || (g->lifted && g->still_s < 1.5f); if (g->st > look && !(held && tip < 12)) label(g, 29, held ? "HOLD ME FLAT" : "NOW PICK ME UP", 1);
         if (held && tip < 12 + (g->st > 8 ? 8 : 0)) g->ready_s += dt; else g->ready_s = fmaxf(0, g->ready_s - dt);
         if (g->st > look && g->ready_s > .7f) go(g, S_COUNT);
         else if (g->grav[2] * g->flat[2] < 0 && g->st > 3) go(g, S_REST);
@@ -453,4 +494,5 @@ void ma_tick(ma_t *g, float dt, uint32_t now)
     if (rolling && !g->tune && !g->loud) { g->tone = (uint16_t)(KIND[mine(g)].roll + (rnd(g) & 31)); g->loud = 13; }
     if (g->tune) { const uint16_t *q = &g->tune[g->tune_i * 2]; if (!q[1]) g->tune = NULL; else { g->tone = 0; g->loud = 0; if (q[0] > 99) { g->tone = q[0]; g->loud = 32; } if ((g->tune_s += dt) >= (float)q[1] * .01f) { g->tune_s -= (float)q[1] * .01f; g->tune_i++; } } }
     if (g->mute) { g->tone = 0; g->loud = 0; }
+    if (g->tone && g->loud && ((g->scene <= S_REST && g->scene != S_PICK) || seated(g))) g->hush_n = 21;      /* the next 0.1 seconds of motion readings ignore the shake the beep puts in the chip */
 }

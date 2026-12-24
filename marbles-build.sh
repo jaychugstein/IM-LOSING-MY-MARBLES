@@ -1,5 +1,5 @@
 #!/bin/bash
-# I'M LOSING MY MARBLES build script (v2.0)
+# I'M LOSING MY MARBLES build script (v2.0.1)
 # Puts I'M LOSING MY MARBLES into the POOM firmware at ~/esp/the_poom and builds it.
 # Run it with:  bash ~/Downloads/marbles-build.sh
 
