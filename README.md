@@ -168,6 +168,10 @@ It doesn't use Wi-Fi or Bluetooth, and nothing leaves your POOM.
 
 To play again later: **THE GAMER**, then **GAME SLOT**, then **PLAY CURRENT GAME**. Your POOM needs firmware 1.0.19 or newer.
 
+**To keep it on your SD card**, click **Put it on my SD card** on the install page instead. It goes in the **JC Collection** folder. Then open **THE GAMER**, **GAME SLOT**, **LOAD NEW BIN**, then **JC Collection**, and pick it.
+
+**Got an SD card reader?** [Download Marbles.bin](https://github.com/jaychugstein/POOM-Apps/raw/main/apps/Marbles.bin) and copy it into the card's `apps` folder, then open **THE GAMER**, **GAME SLOT**, **LOAD NEW BIN** and pick it.
+
 <details>
 <summary>Build it into the firmware yourself</summary>
 
