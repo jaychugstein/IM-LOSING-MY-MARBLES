@@ -1,7 +1,7 @@
 # I'M LOSING MY MARBLES
 
 <p align="center">
-  <img src="pictures/header.png" alt="I'm Losing My Marbles">
+  <img src="pictures/title.gif" alt="I'm Losing My Marbles">
 </p>
 
 <p align="center">
@@ -51,10 +51,6 @@ You can switch them off in the menu. Everything still works without them.
 - **Flickering orange** means a hole is very close.
 - **Dim** means you're in a tunnel.
 - On the Bonus Roll they're a speedometer.
-
-<p align="center">
-  <img src="pictures/title.gif" alt="The title screen">
-</p>
 
 ## Real marbles
 
